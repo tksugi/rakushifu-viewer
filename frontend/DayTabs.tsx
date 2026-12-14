@@ -34,7 +34,6 @@ export function DayTabs({ workers, view, update, select, children }: Props) {
     </div>
     <div id="day-panel" role="tabpanel" aria-labelledby={`day-tab-${Number(hourly)}`}>
       {!data || !workers.length ? children : <>
-        <p className="hour-note">休憩を除いた同時稼働人数</p>
         {data.incomplete && <p>時刻が未定または不明な勤務・休憩は集計に含めていません。</p>}
         {data.hours.map(({ start, label, groups }) => {
           const expanded = open.includes(start);

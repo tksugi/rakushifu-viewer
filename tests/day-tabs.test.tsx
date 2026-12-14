@@ -21,6 +21,7 @@ it('groups changes by time and restores expanded hours across tab changes', () =
   fireEvent.click(screen.getByRole('tab', { name: '時間帯' }));
   expect(screen.queryByText('あなた')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /7〜8人/ }));
+  expect(screen.queryByText('休憩を除いた同時稼働人数')).toBeNull();
   const initial = screen.getByText('11:00〜（8名）').parentElement!;
   const change = screen.getByText('11:30〜（8名→7名）').parentElement!;
   expect(within(initial).getAllByRole('button')).toHaveLength(8);
@@ -36,7 +37,7 @@ it('groups changes by time and restores expanded hours across tab changes', () =
   expect(screen.getByText('退勤')).toBeTruthy();
 });
 
-it('keeps breaks on both cards but only shows shift hours and Last in the member tab', () => {
+it('shows breaks, shift hours and Last only in the member tab', () => {
   const worker = { user_id: 1, name: '架空', time: '09:00 - 17:00', rest_times: ['12:00 - 13:00'],
     age: null, rank: null, is_me: false, is_overlapping: true, is_same_end: true };
   const props = { worker, select: vi.fn() };
@@ -48,5 +49,5 @@ it('keeps breaks on both cards but only shows shift hours and Last in the member
   expect(screen.queryByText(worker.time)).toBeNull();
   expect(screen.queryByText('Last')).toBeNull();
   expect(container.querySelector('.same-end')).toBeNull();
-  expect(screen.getByText(/休憩 12:00/)).toBeTruthy();
+  expect(screen.queryByText(/休憩 12:00/)).toBeNull();
 });

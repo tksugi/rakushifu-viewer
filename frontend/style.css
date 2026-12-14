@@ -1286,7 +1286,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 }
 .day-tabs button { flex: 1; min-height: 34px; font-size: .85rem; border-radius: 9px; color: var(--primary-dark); }
 .day-tabs [aria-selected=true] { background: var(--primary-dark); color: white; }
-.hour-note, .hour-body p { color: var(--text-secondary); font-size: .86rem; margin: 10px 0; }
+.hour-body p { color: var(--text-secondary); font-size: .86rem; margin: 10px 0; }
 .hour-slot { border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 10px; }
 .hour-slot:has([aria-expanded=true]) { border-color: var(--primary); }
 .hour-toggle {

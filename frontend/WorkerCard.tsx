@@ -30,8 +30,8 @@ export function WorkerCard({ worker, event, at, select, prefetch }: Props) {
       </div>
     </div>
     {!hourly && <div className="worker-time"><Icon name="clock" />{worker.time}</div>}
-    {!!worker.rest_times?.length && <div className="worker-time">
-      {!hourly && <Icon name="cup-hot" />}休憩 {worker.rest_times.join(', ')}
+    {!hourly && !!worker.rest_times?.length && <div className="worker-time">
+      <Icon name="cup-hot" />休憩 {worker.rest_times.join(', ')}
     </div>}
   </div>;
 }
