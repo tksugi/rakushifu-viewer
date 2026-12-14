@@ -3,7 +3,7 @@ import type { Worker } from './types';
 interface Span { start: number; end: number }
 interface Shift extends Span { worker: Worker; breaks: Span[] }
 type Status = '勤務' | '休憩' | '不在';
-interface Member { worker: Worker; changes: { at: number; label: '出勤' | '退勤' | '休憩' | '復帰' }[] }
+interface Member { worker: Worker; event?: '出勤' | '退勤' | '休憩' | '復帰' }
 
 export function clock(minutes: number) {
   return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -37,36 +37,31 @@ function status(shifts: Shift[], minute: number): Status {
 }
 
 function summarize(start: number, points: number[], people: Map<number, Shift[]>) {
-  const members: Member[] = [];
-  const counts = points.map(() => 0);
-  for (const shifts of people.values()) {
-    const changes: Member['changes'] = [];
-    let active = false;
-    let previous: Status = '不在';
-    for (const [index, at] of points.entries()) {
+  const groups: { at: number; count: number; members: Member[] }[] = [];
+  const previous = new Map<number, Status>();
+  for (const at of points) {
+    const members: Member[] = [];
+    let count = 0;
+    for (const [id, shifts] of people) {
+      const worker = shifts[0].worker;
+      const before = previous.get(id);
       const current = status(shifts, at);
+      previous.set(id, current);
       if (current === '勤務') {
-        active = true;
-        counts[index]++;
-        if (index && previous !== '勤務') changes.push({ at, label: previous === '休憩' ? '復帰' : '出勤' });
-      } else if (previous === '勤務') {
-        changes.push({ at, label: current === '休憩' ? '休憩' : '退勤' });
+        count++;
+        if (at === start) members.push({ worker });
+        else if (before !== '勤務') members.push({ worker, event: before === '休憩' ? '復帰' : '出勤' });
+      } else if (before === '勤務') {
+        members.push({ worker, event: current === '休憩' ? '休憩' : '退勤' });
       }
-      previous = current;
     }
-    if (active) members.push({ worker: shifts[0].worker, changes });
+    // Keep simultaneous handoffs even when the total stays the same.
+    if (at === start || members.length) groups.push({ at, count, members });
   }
-
-  const trend: (Span & { count: number })[] = [];
-  for (const [index, count] of counts.entries()) {
-    const end = points[index + 1] ?? start + 60;
-    const last = trend.at(-1);
-    if (last?.count === count) last.end = end;
-    else trend.push({ start: points[index], end, count });
-  }
+  const counts = groups.map(group => group.count);
   const min = Math.min(...counts);
   const max = Math.max(...counts);
-  return { start, members, trend, label: min === max ? max + '人' : min + '〜' + max + '人' };
+  return { start, groups, label: min === max ? max + '人' : min + '〜' + max + '人' };
 }
 
 export function staffing(workers: Worker[]) {

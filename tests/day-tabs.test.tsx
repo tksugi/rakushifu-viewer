@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DayTabs, type DayView } from '../frontend/DayTabs';
 
 afterEach(cleanup);
 
-it('keeps one row per person and restores expanded hours across tab changes', () => {
+it('groups changes by time and restores expanded hours across tab changes', () => {
   const select = vi.fn();
   const workers = Array.from({ length: 8 }, (_, id) => ({
     user_id: id, name: '架空' + id, time: id === 7 ? '11:00 - 11:30' : '11:00 - 13:00',
@@ -20,11 +20,13 @@ it('keeps one row per person and restores expanded hours across tab changes', ()
   fireEvent.click(screen.getByRole('tab', { name: '時間帯' }));
   expect(screen.queryByText('あなた')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /7〜8人/ }));
-  expect(screen.getAllByRole('button', { name: /架空/ })).toHaveLength(8);
-  expect(screen.getByText('11:30 退勤')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: /架空7/ }));
+  const initial = screen.getByText('11:00〜（8名）').parentElement!;
+  const change = screen.getByText('11:30〜（8名→7名）').parentElement!;
+  expect(within(initial).getAllByRole('button')).toHaveLength(8);
+  expect(within(change).getAllByRole('button')).toHaveLength(1);
+  fireEvent.click(within(change).getByRole('button', { name: /架空7.*退勤/ }));
   expect(select).toHaveBeenCalledWith(7);
   fireEvent.click(screen.getByRole('tab', { name: 'メンバー' }));
   fireEvent.keyDown(screen.getByRole('tab', { name: 'メンバー' }), { key: 'ArrowRight' });
-  expect(screen.getByText('11:30 退勤')).toBeTruthy();
+  expect(screen.getByText('退勤')).toBeTruthy();
 });

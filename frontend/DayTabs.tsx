@@ -35,7 +35,7 @@ export function DayTabs({ workers, view, update, select, children }: Props) {
       {!data || !workers.length ? children : <>
         <p className="hour-note">休憩を除いた同時稼働人数</p>
         {data.incomplete && <p>時刻が未定または不明な勤務・休憩は集計に含めていません。</p>}
-        {data.hours.map(({ start, label, trend, members }) => {
+        {data.hours.map(({ start, label, groups }) => {
           const expanded = open.includes(start);
           return <section className="hour-slot" key={start}>
             <button type="button" className="hour-toggle" aria-expanded={expanded}
@@ -45,19 +45,17 @@ export function DayTabs({ workers, view, update, select, children }: Props) {
               <Icon name={expanded ? 'chevron-up' : 'chevron-down'} />
             </button>
             {expanded && <div className="hour-body">
-              {trend.length > 1 && <div className="hour-trend">
-                {trend.map(part => <span key={part.start}>{clock(part.start)}–{clock(part.end)} <b>{part.count}人</b></span>)}
-              </div>}
-              {!members.length && <p>稼働中のメンバーはいません</p>}
-              {members.map(({ worker, changes }) => <button key={worker.user_id} type="button"
-                className="hour-member" data-focus-key={`hour:${start}:${worker.user_id}`} onClick={() => select(worker.user_id)}>
-                <Icon name="person-fill" />
-                <span className="hour-name">{worker.name} {worker.is_me && <span className="badge-me">あなた</span>}</span>
-                {!!changes.length && <span className="hour-changes">
-                  {changes.map(change => <span key={change.at} data-event={change.label}>{clock(change.at)} {change.label}</span>)}
-                </span>}
-                <Icon name="chevron-right" />
-              </button>)}
+              {groups.map(({ at, count, members }, index) => <div key={at} className="hour-group">
+                {groups.length > 1 && <h6 className="hour-divider">
+                  {clock(at)}〜（{index > 0 && `${groups[index - 1].count}名→`}{count}名）
+                </h6>}
+                {!members.length && <p>稼働中のメンバーはいません</p>}
+                {members.map(({ worker, event }) => <button key={worker.user_id} type="button"
+                  className="hour-member" data-focus-key={`hour:${at}:${worker.user_id}`} onClick={() => select(worker.user_id)}>
+                  <span className="hour-name">{worker.name} {worker.is_me && <span className="badge-me">あなた</span>}</span>
+                  {event && <span className="hour-event" data-event={event}>{event}</span>}
+                </button>)}
+              </div>)}
             </div>}
           </section>;
         })}

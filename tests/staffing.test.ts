@@ -7,20 +7,24 @@ function worker(id: number, time: string, ...rest_times: string[]): Worker {
     is_me: id === 1, is_overlapping: false, is_same_end: false };
 }
 
-it('lists eight workers only once when one leaves at 11:30', () => {
+it('shows the eight initial workers and only the departure at 11:30', () => {
   const { hours } = staffing(Array.from({ length: 8 }, (_, i) => worker(i, i === 7 ? '11:00 - 11:30' : '11:00 - 12:00')));
   expect(hours).toHaveLength(1);
   expect(hours[0].label).toBe('7〜8人');
-  expect(hours[0].trend).toEqual([{ start: 660, end: 690, count: 8 }, { start: 690, end: 720, count: 7 }]);
-  expect(hours[0].members).toHaveLength(8);
-  expect(hours[0].members[7].changes).toEqual([{ at: 690, label: '退勤' }]);
+  expect(hours[0].groups).toMatchObject([
+    { at: 660, count: 8 },
+    { at: 690, count: 7, members: [{ worker: { user_id: 7 }, event: '退勤' }] },
+  ]);
+  expect(hours[0].groups[0].members).toHaveLength(8);
 });
 
 it('handles a simultaneous handoff with no momentary dip', () => {
   const [hour] = staffing([worker(1, '9:00 - 9:15'), worker(2, '9:15 - 10:00')]).hours;
   expect(hour.label).toBe('1人');
-  expect(hour.trend).toHaveLength(1);
-  expect(hour.members.flatMap(m => m.changes)).toEqual([{ at: 555, label: '退勤' }, { at: 555, label: '出勤' }]);
+  expect(hour.groups).toMatchObject([
+    { at: 540, count: 1, members: [{ worker: { user_id: 1 } }] },
+    { at: 555, count: 1, members: [{ event: '退勤' }, { event: '出勤' }] },
+  ]);
 });
 
 it('merges overlapping breaks and supports both midnight formats', () => {
@@ -28,7 +32,7 @@ it('merges overlapping breaks and supports both midnight formats', () => {
   for (const time of shifts) {
     const { hours } = staffing([worker(1, time, '23:45 - 0:15', '24:10 - 24:30', '0:40 - 0:50')]);
     expect(hours.map(h => h.label)).toEqual(['0〜1人', '0〜1人']);
-    expect(hours[1].members[0].changes).toEqual([
+    expect(hours[1].groups.slice(1).map(g => ({ at: g.at, label: g.members[0].event }))).toEqual([
       { at: 1470, label: '復帰' }, { at: 1480, label: '休憩' }, { at: 1490, label: '復帰' },
     ]);
   }
@@ -37,14 +41,14 @@ it('merges overlapping breaks and supports both midnight formats', () => {
 it('preserves empty hours, partial hours and excludes full-hour breaks', () => {
   const { hours } = staffing([worker(1, '8:15 - 10:00', '9:00 - 10:00'), worker(2, '11:00 - 11:45')]);
   expect(hours.map(h => h.label)).toEqual(['0〜1人', '0人', '0人', '0〜1人']);
-  expect(hours[1].members).toEqual([]);
+  expect(hours[1].groups[0].members).toEqual([]);
 });
 
 it('counts a staff ID once across multiple shifts', () => {
   const [hour] = staffing([worker(1, '8:00 - 8:40'), worker(1, '8:30 - 9:00')]).hours;
   expect(hour.label).toBe('1人');
-  expect(hour.members).toHaveLength(1);
-  expect(hour.members[0].changes).toEqual([]);
+  expect(hour.groups[0].members).toHaveLength(1);
+  expect(hour.groups).toHaveLength(1);
 });
 
 it('distinguishes unknown and invalid hours from an empty day', () => {

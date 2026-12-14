@@ -1284,7 +1284,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     font-weight: 600;
     min-height: 44px;
 }
-.day-tabs button { flex: 1; border-radius: 9px; color: var(--primary-dark); }
+.day-tabs button { flex: 1; min-height: 34px; font-size: .85rem; border-radius: 9px; color: var(--primary-dark); }
 .day-tabs [aria-selected=true] { background: var(--primary-dark); color: white; }
 .hour-note, .hour-body p { color: var(--text-secondary); font-size: .86rem; margin: 10px 0; }
 .hour-slot { border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 10px; }
@@ -1299,7 +1299,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     font-variant-numeric: tabular-nums;
 }
 .hour-toggle { min-height: 50px; }
-.hour-count, .hour-changes span {
+.hour-count, .hour-event {
     background: var(--primary-50);
     color: var(--primary-dark);
     border-radius: var(--radius-full);
@@ -1309,18 +1309,28 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     margin-left: auto;
 }
 .hour-body { padding: 0 8px 4px; }
-.hour-trend { display: flex; flex-wrap: wrap; gap: 6px; background: var(--primary-50); border-radius: 8px; padding: 8px; }
-.hour-trend span { flex: 1; white-space: nowrap; font-size: .8rem; text-align: center; font-weight: 600; }
-.hour-trend b { color: var(--primary-dark); margin-left: 4px; }
+.hour-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0 4px;
+    font-size: .84rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.hour-divider::before, .hour-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+}
 .hour-member { padding: 8px 4px; font-size: .92rem; text-align: left; }
 .hour-member + .hour-member { border-top: 1px solid var(--border); border-radius: 0; }
 .hour-member:hover, .hour-toggle:hover { background: var(--surface-secondary); }
-.hour-member .bi-person-fill { background: var(--primary-50); color: var(--primary-dark); padding: 5px; border-radius: 50%; }
 .hour-name { flex: 1; overflow-wrap: anywhere; }
 .hour-name .badge-me { white-space: nowrap; display: inline-block; }
-.hour-changes { display: grid; gap: 4px; }
-.hour-changes span { font-size: .76rem; padding: 3px 7px; }
-.hour-changes [data-event="退勤"] { background: #ffe4e6; color: #9f1239; }
-.hour-changes [data-event="出勤"] { background: #d1fae5; color: #065f46; }
-.hour-changes [data-event="休憩"] { background: #fef3c7; color: #92400e; }
-.hour-changes [data-event="復帰"] { background: #dbeafe; color: #1e40af; }
+.hour-event { font-size: .76rem; padding: 3px 7px; }
+.hour-event[data-event="退勤"] { background: #ffe4e6; color: #9f1239; }
+.hour-event[data-event="出勤"] { background: #d1fae5; color: #065f46; }
+.hour-event[data-event="休憩"] { background: #fef3c7; color: #92400e; }
+.hour-event[data-event="復帰"] { background: #dbeafe; color: #1e40af; }
