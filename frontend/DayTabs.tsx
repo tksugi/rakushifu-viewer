@@ -45,10 +45,8 @@ export function DayTabs({ workers, view, update, select, children }: Props) {
               <Icon name={expanded ? 'chevron-up' : 'chevron-down'} />
             </button>
             {expanded && <div className="hour-body">
-              {groups.map(({ at, count, members }, index) => <div key={at} className="hour-group">
-                {groups.length > 1 && <h6 className="hour-divider">
-                  {clock(at)}〜（{index > 0 && `${groups[index - 1].count}名→`}{count}名）
-                </h6>}
+              {groups.map(({ at, heading, members }) => <div key={heading} className="hour-group">
+                {(groups.length > 1 || members[0]?.event) && <h6 className="hour-divider">{heading}</h6>}
                 {!members.length && <p>稼働中のメンバーはいません</p>}
                 {members.map(member => <WorkerCard key={member.worker.user_id} {...member} at={at} select={select} />)}
               </div>)}

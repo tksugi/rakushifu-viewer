@@ -37,28 +37,42 @@ function status(shifts: Shift[], minute: number): Status {
 }
 
 function summarize(start: number, points: number[], people: Map<number, Shift[]>) {
-  const groups: { at: number; count: number; members: Member[] }[] = [];
-  const previous = new Map<number, Status>();
-  for (const at of points) {
+  const end = start + 60;
+  const groups: { at: number; count: number; members: Member[]; heading: string }[] = [];
+  const counts: number[] = [];
+  for (const at of [...points, end]) {
     const members: Member[] = [];
+    const continuing: Member[] = [];
+    let beforeCount = 0;
     let count = 0;
-    for (const [id, shifts] of people) {
-      const before = previous.get(id);
+    for (const shifts of people.values()) {
+      const before = status(shifts, at - 1);
       const current = status(shifts, at);
-      previous.set(id, current);
+      if (typeof before === 'object') beforeCount++;
       if (typeof current === 'object') {
-        const worker = current;
         count++;
-        if (at === start) members.push({ worker });
-        else if (typeof before !== 'object') members.push({ worker, event: before === '休憩' ? '復帰' : '出勤' });
-      } else if (typeof before === 'object') {
+        if (typeof before === 'object') {
+          if (at === start) continuing.push({ worker: current });
+        } else if (at !== end) {
+          members.push({ worker: current, event: before === '休憩' ? '復帰' : '出勤' });
+        }
+      } else if (typeof before === 'object' && at !== start) {
         members.push({ worker: before, event: current === '休憩' ? '休憩' : '退勤' });
       }
     }
-    // Keep simultaneous handoffs even when the total stays the same.
-    if (at === start || members.length) groups.push({ at, count, members });
+    // Boundary cards belong to opposite hours, but both show the net change.
+    // The end instant is outside this hour's staffing range.
+    if (at !== end) counts.push(count);
+    if (members.length) {
+      const events = [...new Set(members.map(m => m.event))].join('・');
+      const title = at === start || at === end ? ' ' + events : '〜';
+      groups.push({ at, count, members, heading: `${clock(at)}${title}（${beforeCount}名→${count}名）` });
+    }
+    if (at === start && (continuing.length || !members.length)) {
+      const heading = continuing.length ? `継続勤務（${continuing.length}名）` : `${clock(at)}〜（0名）`;
+      groups.push({ at, count, members: continuing, heading });
+    }
   }
-  const counts = groups.map(group => group.count);
   const min = Math.min(...counts);
   const max = Math.max(...counts);
   return { start, groups, label: min === max ? max + '人' : min + '〜' + max + '人' };
