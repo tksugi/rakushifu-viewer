@@ -1308,7 +1308,10 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     padding: 3px 10px;
     margin-left: auto;
 }
-.hour-body { padding: 0 8px 4px; }
+.hour-body { padding: 10px 8px 4px; }
+.hour-group:first-child .hour-divider { margin-top: 0; }
+.hour-body .worker-card-header:last-child { margin-bottom: 0; }
+.hour-body .worker-badges:empty { display: none; }
 .hour-divider {
     display: flex;
     align-items: center;

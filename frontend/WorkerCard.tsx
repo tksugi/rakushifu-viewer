@@ -9,7 +9,8 @@ interface Props extends Member {
 
 export function WorkerCard({ worker, event, at, select, prefetch }: Props) {
   const hourly = at !== undefined;
-  const highlight = worker.is_me ? ' is-me' : worker.is_same_end ? ' same-end' : '';
+  const showLast = !hourly && worker.is_same_end;
+  const highlight = worker.is_me ? ' is-me' : showLast ? ' same-end' : '';
   return <div className={`shift-detail-card${highlight}`} data-event={event}>
     <div className="worker-card-header">
       <div className="worker-identity">
@@ -23,12 +24,12 @@ export function WorkerCard({ worker, event, at, select, prefetch }: Props) {
         {worker.rank && <span className="worker-rank">{worker.rank}</span>}
       </div>
       <div className="worker-badges">
-        {worker.is_me ? <span className="badge-me">あなた</span> : worker.is_same_end &&
-          <span className="same-end-badge">{!hourly && <Icon name="stars" />}Last</span>}
+        {worker.is_me ? <span className="badge-me">あなた</span> : showLast &&
+          <span className="same-end-badge"><Icon name="stars" />Last</span>}
         {event && <span className="hour-event">{event}</span>}
       </div>
     </div>
-    <div className="worker-time">{!hourly && <Icon name="clock" />}{worker.time}</div>
+    {!hourly && <div className="worker-time"><Icon name="clock" />{worker.time}</div>}
     {!!worker.rest_times?.length && <div className="worker-time">
       {!hourly && <Icon name="cup-hot" />}休憩 {worker.rest_times.join(', ')}
     </div>}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { WorkerCard } from '../frontend/WorkerCard';
 import { DayTabs, type DayView } from '../frontend/DayTabs';
 
 afterEach(cleanup);
@@ -26,11 +27,26 @@ it('groups changes by time and restores expanded hours across tab changes', () =
   expect(within(change).getAllByRole('button')).toHaveLength(1);
   const card = change.querySelector('.shift-detail-card');
   expect(card?.getAttribute('data-event')).toBe('退勤');
-  expect(card?.querySelector('.worker-time')?.textContent).toBe('11:00 - 11:30');
+  expect(card?.querySelector('.worker-time')).toBeNull();
   expect(card?.querySelector('i')).toBeNull();
   fireEvent.click(within(change).getByRole('button', { name: /架空7.*退勤/ }));
   expect(select).toHaveBeenCalledWith(7);
   fireEvent.click(screen.getByRole('tab', { name: 'メンバー' }));
   fireEvent.keyDown(screen.getByRole('tab', { name: 'メンバー' }), { key: 'ArrowRight' });
   expect(screen.getByText('退勤')).toBeTruthy();
+});
+
+it('keeps breaks on both cards but only shows shift hours and Last in the member tab', () => {
+  const worker = { user_id: 1, name: '架空', time: '09:00 - 17:00', rest_times: ['12:00 - 13:00'],
+    age: null, rank: null, is_me: false, is_overlapping: true, is_same_end: true };
+  const props = { worker, select: vi.fn() };
+  const { rerender, container } = render(<WorkerCard {...props} />);
+  expect(screen.getByText(worker.time)).toBeTruthy();
+  expect(screen.getByText('Last')).toBeTruthy();
+  expect(screen.getByText(/休憩 12:00/)).toBeTruthy();
+  rerender(<WorkerCard {...props} at={0} />);
+  expect(screen.queryByText(worker.time)).toBeNull();
+  expect(screen.queryByText('Last')).toBeNull();
+  expect(container.querySelector('.same-end')).toBeNull();
+  expect(screen.getByText(/休憩 12:00/)).toBeTruthy();
 });
