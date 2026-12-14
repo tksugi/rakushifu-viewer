@@ -1,0 +1,59 @@
+import { WorkerCard } from './WorkerCard';
+import { useMemo, type ReactNode } from 'react';
+import { clock, staffing } from './staffing';
+import type { Worker } from './types';
+import { Icon } from './ui';
+
+export interface DayView { hourly: boolean; open: number[] }
+interface Props {
+  workers: Worker[];
+  view: DayView;
+  update: (view: DayView) => void;
+  select: (id: number) => void;
+  children: ReactNode;
+}
+
+export function DayTabs({ workers, view, update, select, children }: Props) {
+  const { hourly, open } = view;
+  const data = useMemo(() => hourly ? staffing(workers) : null, [workers, hourly]);
+  return <>
+    <div role="tablist" aria-label="日別シフトの表示" className="day-tabs">
+      {['メンバー', '時間帯'].map((name, i) => {
+        const active = Number(hourly) === i;
+        return <button type="button" role="tab" key={name} id={`day-tab-${i}`} aria-selected={active}
+          aria-controls="day-panel" tabIndex={active ? 0 : -1}
+          onClick={() => update({ hourly: !!i, open })}
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - i;
+            document.getElementById(`day-tab-${next}`)?.focus();
+            update({ hourly: !!next, open });
+          }}>{name}</button>;
+      })}
+    </div>
+    <div id="day-panel" role="tabpanel" aria-labelledby={`day-tab-${Number(hourly)}`}>
+      {!data || !workers.length ? children : <>
+        {data.incomplete && <p>時刻が未定または不明な勤務・休憩は集計に含めていません。</p>}
+        {data.hours.map(({ start, label, groups }) => {
+          const expanded = open.includes(start);
+          return <section className="hour-slot" key={start}>
+            <button type="button" className="hour-toggle" aria-expanded={expanded}
+              onClick={() => update({ hourly, open: expanded ? open.filter(t => t !== start) : [...open, start] })}>
+              {clock(start)}–{clock(start + 60)}
+              <span className="hour-count">{label}</span>
+              <Icon name={expanded ? 'chevron-up' : 'chevron-down'} />
+            </button>
+            {expanded && <div className="hour-body">
+              {groups.map(({ at, heading, members }) => <div key={heading} className="hour-group">
+                {(groups.length > 1 || members[0]?.event) && <h6 className="hour-divider">{heading}</h6>}
+                {!members.length && <p>稼働中のメンバーはいません</p>}
+                {members.map(member => <WorkerCard key={member.worker.user_id} {...member} at={at} select={select} />)}
+              </div>)}
+            </div>}
+          </section>;
+        })}
+      </>}
+    </div>
+  </>;
+}
