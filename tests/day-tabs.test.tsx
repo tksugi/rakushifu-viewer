@@ -1,0 +1,30 @@
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { DayTabs, type DayView } from '../frontend/DayTabs';
+
+afterEach(cleanup);
+
+it('keeps one row per person and restores expanded hours across tab changes', () => {
+  const select = vi.fn();
+  const workers = Array.from({ length: 8 }, (_, id) => ({
+    user_id: id, name: '架空' + id, time: id === 7 ? '11:00 - 11:30' : '11:00 - 13:00',
+    rest_times: [], age: null, rank: null, is_me: id === 0, is_overlapping: false, is_same_end: false,
+  }));
+  function Example() {
+    const [view, update] = useState<DayView>({ hourly: false, open: [] });
+    return <DayTabs workers={workers} view={view} update={update} select={select}>従来の一覧</DayTabs>;
+  }
+  render(<Example />);
+  expect(screen.getByText('従来の一覧')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '時間帯' }));
+  expect(screen.queryByText('あなた')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /7〜8人/ }));
+  expect(screen.getAllByRole('button', { name: /架空/ })).toHaveLength(8);
+  expect(screen.getByText('11:30 退勤')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /架空7/ }));
+  expect(select).toHaveBeenCalledWith(7);
+  fireEvent.click(screen.getByRole('tab', { name: 'メンバー' }));
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'メンバー' }), { key: 'ArrowRight' });
+  expect(screen.getByText('11:30 退勤')).toBeTruthy();
+});
