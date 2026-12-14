@@ -1,3 +1,4 @@
+import { WorkerCard } from './WorkerCard';
 import { useMemo, type ReactNode } from 'react';
 import { clock, staffing } from './staffing';
 import type { Worker } from './types';
@@ -50,11 +51,7 @@ export function DayTabs({ workers, view, update, select, children }: Props) {
                   {clock(at)}〜（{index > 0 && `${groups[index - 1].count}名→`}{count}名）
                 </h6>}
                 {!members.length && <p>稼働中のメンバーはいません</p>}
-                {members.map(({ worker, event }) => <button key={worker.user_id} type="button"
-                  className="hour-member" data-focus-key={`hour:${at}:${worker.user_id}`} onClick={() => select(worker.user_id)}>
-                  <span className="hour-name">{worker.name} {worker.is_me && <span className="badge-me">あなた</span>}</span>
-                  {event && <span className="hour-event" data-event={event}>{event}</span>}
-                </button>)}
+                {members.map(member => <WorkerCard key={member.worker.user_id} {...member} at={at} select={select} />)}
               </div>)}
             </div>}
           </section>;

@@ -1,3 +1,4 @@
+import { WorkerCard } from './WorkerCard';
 import { useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { DayTabs, type DayView } from './DayTabs';
@@ -64,10 +65,8 @@ function DetailContent({ app, initial, visible, onClose, returnFocus }: { app: A
               {day.value.workers.length ? day.value.workers.map((worker, index, workers) => <div key={`${worker.user_id}:${index}`}>
               {day.value!.has_my_shift && index > 0 && workers[index - 1].is_me && <div className="separator">一緒に出勤するスタッフ</div>}
               {day.value!.has_my_shift && !worker.is_me && !worker.is_overlapping && (index === 0 || workers[index - 1].is_me || workers[index - 1].is_overlapping) && <div className="separator">時間が被っていないスタッフ</div>}
-              <div className={`shift-detail-card${worker.is_me ? ' is-me' : worker.is_same_end ? ' same-end' : ''}`}>
-                <div className="worker-card-header"><div className="worker-identity"><button className="worker-name-link" type="button" data-focus-key={`worker:${worker.user_id}`} onClick={() => push({ kind: 'staff', id: worker.user_id, month: dateParts(date) })} onPointerEnter={() => void app.prefetch(staffDescriptor(dateParts(date), worker.user_id))}><span className="worker-name">{worker.name}</span></button>{worker.age ? <span className="worker-age">{worker.age}歳</span> : null}{worker.rank && <span className="worker-rank">{worker.rank}</span>}</div><div className="worker-badges">{worker.is_me ? <span className="badge-me">あなた</span> : worker.is_same_end ? <span className="same-end-badge"><Icon name="stars" />Last</span> : null}</div></div>
-                <div className="worker-time"><Icon name="clock" />{worker.time}</div>{worker.rest_times?.length ? <div className="worker-time"><Icon name="cup-hot" />休憩 {worker.rest_times.join(', ')}</div> : null}
-              </div>
+              <WorkerCard worker={worker} select={id => push({ kind: 'staff', id, month: dateParts(date) })}
+                prefetch={id => void app.prefetch(staffDescriptor(dateParts(date), id))} />
             </div>) : <Empty>予定されているシフトはありません</Empty>}
             </DayTabs>}
             {selection.kind === 'staff' && staff.value && (staff.value.schedules.length ? <>

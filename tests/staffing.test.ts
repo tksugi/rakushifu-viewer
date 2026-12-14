@@ -55,3 +55,10 @@ it('distinguishes unknown and invalid hours from an empty day', () => {
   expect(staffing([])).toEqual({ hours: [], incomplete: false });
   expect(staffing([worker(1, '未定'), worker(2, '7:70 - 8:00')])).toEqual({ hours: [], incomplete: true });
 });
+
+it('shows the relevant shift on each card for split shifts', () => {
+  const first = worker(1, '8:00 - 8:15');
+  const second = worker(1, '8:30 - 8:45');
+  const [hour] = staffing([first, second]).hours;
+  expect(hour.groups.map(g => g.members[0].worker.time)).toEqual([first.time, first.time, second.time, second.time]);
+});

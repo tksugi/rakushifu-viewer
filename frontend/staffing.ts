@@ -2,8 +2,8 @@ import type { Worker } from './types';
 
 interface Span { start: number; end: number }
 interface Shift extends Span { worker: Worker; breaks: Span[] }
-type Status = '勤務' | '休憩' | '不在';
-interface Member { worker: Worker; event?: '出勤' | '退勤' | '休憩' | '復帰' }
+type Status = Worker | '休憩' | '不在';
+export interface Member { worker: Worker; event?: '出勤' | '退勤' | '休憩' | '復帰' }
 
 export function clock(minutes: number) {
   return [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -30,7 +30,7 @@ function status(shifts: Shift[], minute: number): Status {
   let result: Status = '不在';
   for (const shift of shifts) {
     if (minute < shift.start || minute >= shift.end) continue;
-    if (!shift.breaks.some(b => b.start <= minute && minute < b.end)) return '勤務';
+    if (!shift.breaks.some(b => b.start <= minute && minute < b.end)) return shift.worker;
     result = '休憩';
   }
   return result;
@@ -43,16 +43,16 @@ function summarize(start: number, points: number[], people: Map<number, Shift[]>
     const members: Member[] = [];
     let count = 0;
     for (const [id, shifts] of people) {
-      const worker = shifts[0].worker;
       const before = previous.get(id);
       const current = status(shifts, at);
       previous.set(id, current);
-      if (current === '勤務') {
+      if (typeof current === 'object') {
+        const worker = current;
         count++;
         if (at === start) members.push({ worker });
-        else if (before !== '勤務') members.push({ worker, event: before === '休憩' ? '復帰' : '出勤' });
-      } else if (before === '勤務') {
-        members.push({ worker, event: current === '休憩' ? '休憩' : '退勤' });
+        else if (typeof before !== 'object') members.push({ worker, event: before === '休憩' ? '復帰' : '出勤' });
+      } else if (typeof before === 'object') {
+        members.push({ worker: before, event: current === '休憩' ? '休憩' : '退勤' });
       }
     }
     // Keep simultaneous handoffs even when the total stays the same.

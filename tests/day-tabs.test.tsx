@@ -24,6 +24,10 @@ it('groups changes by time and restores expanded hours across tab changes', () =
   const change = screen.getByText('11:30〜（8名→7名）').parentElement!;
   expect(within(initial).getAllByRole('button')).toHaveLength(8);
   expect(within(change).getAllByRole('button')).toHaveLength(1);
+  const card = change.querySelector('.shift-detail-card');
+  expect(card?.getAttribute('data-event')).toBe('退勤');
+  expect(card?.querySelector('.worker-time')?.textContent).toBe('11:00 - 11:30');
+  expect(card?.querySelector('i')).toBeNull();
   fireEvent.click(within(change).getByRole('button', { name: /架空7.*退勤/ }));
   expect(select).toHaveBeenCalledWith(7);
   fireEvent.click(screen.getByRole('tab', { name: 'メンバー' }));

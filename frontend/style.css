@@ -1275,7 +1275,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     border-radius: var(--radius-sm);
     margin-bottom: 14px;
 }
-.day-tabs button, .hour-toggle, .hour-member {
+.day-tabs button, .hour-toggle {
     background: transparent;
     border: 0;
     cursor: pointer;
@@ -1289,7 +1289,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 .hour-note, .hour-body p { color: var(--text-secondary); font-size: .86rem; margin: 10px 0; }
 .hour-slot { border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 10px; }
 .hour-slot:has([aria-expanded=true]) { border-color: var(--primary); }
-.hour-toggle, .hour-member {
+.hour-toggle {
     width: 100%;
     padding: 10px 12px;
     display: flex;
@@ -1299,7 +1299,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     font-variant-numeric: tabular-nums;
 }
 .hour-toggle { min-height: 50px; }
-.hour-count, .hour-event {
+.hour-count {
     background: var(--primary-50);
     color: var(--primary-dark);
     border-radius: var(--radius-full);
@@ -1324,13 +1324,13 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     height: 1px;
     background: var(--border);
 }
-.hour-member { padding: 8px 4px; font-size: .92rem; text-align: left; }
-.hour-member + .hour-member { border-top: 1px solid var(--border); border-radius: 0; }
-.hour-member:hover, .hour-toggle:hover { background: var(--surface-secondary); }
-.hour-name { flex: 1; overflow-wrap: anywhere; }
-.hour-name .badge-me { white-space: nowrap; display: inline-block; }
-.hour-event { font-size: .76rem; padding: 3px 7px; }
-.hour-event[data-event="退勤"] { background: #ffe4e6; color: #9f1239; }
-.hour-event[data-event="出勤"] { background: #d1fae5; color: #065f46; }
-.hour-event[data-event="休憩"] { background: #fef3c7; color: #92400e; }
-.hour-event[data-event="復帰"] { background: #dbeafe; color: #1e40af; }
+.hour-toggle:hover { background: var(--surface-secondary); }
+.hour-body .worker-name-link::after { content: ''; position: absolute; inset: 0; }
+.hour-body .shift-detail-card:has(:focus-visible) { outline: 2px solid var(--primary); }
+.shift-detail-card[data-event="退勤"] { background: #ffe4e6; --event-color: #9f1239; }
+.shift-detail-card[data-event="出勤"] { background: #d1fae5; --event-color: #065f46; }
+.shift-detail-card[data-event="休憩"] { background: #fef3c7; --event-color: #92400e; }
+.shift-detail-card[data-event="復帰"] { background: #dbeafe; --event-color: #1e40af; }
+.shift-detail-card[data-event]::before { background: var(--event-color); }
+.shift-detail-card[data-event] .worker-age { color: var(--text-secondary); }
+.hour-event { font-size: .8rem; font-weight: 700; color: var(--event-color); }
