@@ -16,3 +16,10 @@ output/
 data/
 .local-private-data/
 *.log
+
+/target/
+/worker/pkg/
+/.cloudflare/
+/dist/
+/public/
+.dev.vars*
