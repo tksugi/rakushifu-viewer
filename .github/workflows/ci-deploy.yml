@@ -18,49 +18,39 @@ jobs:
   test:
     name: ローカルテスト
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: ソースを取得
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Pythonを準備
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.10'
-          cache: pip
-          cache-dependency-path: requirements-local.txt
-
-      - name: ローカル用の依存を導入
-        run: python -m pip install -r requirements-local.txt
-
-      - name: 既存のテストを実行
-        run: python -m unittest discover -s tests -v
-
       - name: Node.jsを準備
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
-      - name: フロントエンドの依存を導入
-        run: npm ci
-
-      - name: フロントエンドを検証・ビルド
+      - name: Rust と Wasm を準備
         run: |
-          npm test
-          npm run build
-
-      - name: Workers配布ファイルを確認
-        run: python scripts/prepare_worker.py
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup default 1.100.1
+          cargo install wasm-bindgen-cli --locked --version 0.2.114
+      - run: npm ci
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:worker
+      - run: npm run deploy -- --dry-run
 
   deploy:
     name: Cloudflareへデプロイ
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: 認証設定を確認
         env:
@@ -77,34 +67,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Pythonを準備
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.14'
-
       - name: Node.jsを準備
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
-      - name: uvを準備
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          version: '0.12.9'
-
-      - name: フロントエンドとWranglerを導入
-        run: npm ci
-
-      - name: フロントエンドをビルド
-        run: npm run build
-
-      - name: Workers用のファイルを準備
-        run: python scripts/prepare_worker.py
-
+      - name: Rust と Wasm を準備
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup default 1.100.1
+          cargo install wasm-bindgen-cli --locked --version 0.2.114
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:worker
+      - run: npm run deploy -- --dry-run
       - name: Workersをデプロイ
-        working-directory: .worker-build
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: uv run --locked pywrangler deploy
+        run: npm run deploy

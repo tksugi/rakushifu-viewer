@@ -4,8 +4,9 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./frontend', import.meta.url)) } },
   base: '/static/react/',
+  publicDir: false,
   build: {
-    outDir: 'static/react',
+    outDir: 'public/static/react',
     emptyOutDir: true,
     cssCodeSplit: false,
     rollupOptions: {

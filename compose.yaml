@@ -1,0 +1,7 @@
+services:
+  viewer:
+    build: .
+    ports:
+      - "127.0.0.1:5173:5173"
+    tmpfs:
+      - /app/.cloudflare

@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/tksugi/rakushifu-viewer/actions/workflows/ci-deploy.yml?query=branch%3Adev"><img src="https://img.shields.io/github/actions/workflow/status/tksugi/rakushifu-viewer/ci-deploy.yml?branch=dev&amp;style=flat-square&amp;label=CI%20%28dev%29" alt="devブランチのCI状態"></a>
-  <a href="docs/setup.md#必要なツール"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="ローカル版：Python 3.10以上"></a>
+  <a href="docs/setup.md#必要なツール">Rust / WebAssembly · Docker Compose · Cloudflare Workers</a>
   <a href="docs/usage.md"><img src="https://img.shields.io/badge/Browser-PC%20%2F%20Mobile-6366F1?style=flat-square" alt="PC・スマートフォンのブラウザに対応"></a>
 </p>
 
@@ -23,47 +23,13 @@
 
 ## クイックスタート
 
-ローカル版にはPython 3.10以上、Node.js 22.12以上のLTS版、Gitを使います。画面は起動前にビルドします。依存ライブラリはプロジェクト内の `.venv` に導入します。
-
-> [!NOTE]
-> `APP_ENV=test` はローカル向けの保存方式を選ぶ設定です。通常のログインでは実際のらくしふへ認証情報を送信し、シフトを取得します。架空データで試す場合は、起動後に「ログインなしでサンプルを試す」を選んでください。
-
-Windows / PowerShell:
-
-```powershell
-git clone https://github.com/tksugi/rakushifu-viewer.git
-cd rakushifu-viewer
-npm ci
-npm run build
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-local.txt
-$env:APP_ENV = "test"
-.\.venv\Scripts\python.exe api.py
-```
-
-<details>
-<summary>macOS / Linuxの起動手順</summary>
+Docker Compose で起動します。初回は Rust と React のビルドに時間がかかります。
 
 ```sh
-git clone https://github.com/tksugi/rakushifu-viewer.git
-cd rakushifu-viewer
-npm ci
-npm run build
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-local.txt
-APP_ENV=test .venv/bin/python api.py
+docker compose up --build
 ```
 
-</details>
-
-[http://127.0.0.1:5000](http://127.0.0.1:5000)を開きます。
-
-- **サンプルを試す:** 「ログインなしでサンプルを試す」を選択します。60人の架空スタッフと、日勤・深夜勤務・休憩を含むシフトを表示します。この表示ではらくしふへ通信しません。
-- **自分のシフトを見る:** らくしふの従業員IDとパスワードでログインします。
-
-終了はターミナルで `Ctrl+C` を押します。プロセスを終了するとローカルのセッションは失われます。ローカル版を削除する場合は、停止後に取得したプロジェクトのフォルダーを削除してください。ブラウザに保存された給与設定は、別途そのサイトのデータを削除すると消えます。
-
-起動できない場合や設定を変える場合は、[起動・デプロイガイド](docs/setup.md)を参照してください。ルートの `pyproject.toml` はWorkers向けのため、ローカル版の依存導入には使いません。
+[架空データのサンプル](http://localhost:5173/sample)はログイン不要です。[通常のログイン](http://localhost:5173/login)はローカルでも実際のらくしふに接続します。停止は `docker compose down` です。
 
 ## 主な機能
 
@@ -116,14 +82,7 @@ APP_ENV=test .venv/bin/python api.py
 
 ## Cloudflare Workersで実行する
 
-Workers版はCloudflare上への公開と、Workersのローカル開発環境に対応しています。Python・uv・Node.jsなどの準備、ビルド、デプロイの手順は[起動・デプロイガイド](docs/setup.md#workersの起動デプロイ)を参照してください。
-
-> [!WARNING]
-> ビルド準備の `scripts/prepare_worker.py` は `.worker-build` 全体を削除して再作成します。その中のローカルセッションも失われます。
-
-`main` へのpushと `main` の手動ワークフロー実行は、テスト成功後にCloudflareへ自動デプロイします。`dev` へのpushと `main`・`dev` 向けPRではテストだけを実行します。[GitHub Actionsの設定](docs/setup.md#github-actionsから自動デプロイする)を確認してから運用してください。
-
-既存ドキュメントに記録された実接続の確認範囲はFlask版です。Workers版は起動・デプロイ・未認証時の応答を確認していますが、実アカウントでのログイン・シフト取得は未確認です。
+Docker では `cf dev`、本番では Cloudflare Workers を使います。設定は `cloudflare.config.ts` にあります。[ビルド・デプロイ手順](docs/setup.md)を参照してください。
 
 ## 認証とデータの扱い
 
@@ -134,70 +93,19 @@ Workers版はCloudflare上への公開と、Workersのローカル開発環境�
 <details>
 <summary>セッションの保存場所とCookie属性</summary>
 
-Flask版は認証状態をプロセスのメモリに保持します。Workers版は、認証Cookie・CSRFトークン・利用者を識別する情報・JWT署名用の秘密・有効期限を、セッションごとのDurable Objectに保存します。Durable Objectsは、Cloudflare上で状態と保存領域をObject単位で管理する仕組みです。月別シフトの永続保存は行いません。
+ローカルの状態はコンテナ停止時に破棄します。本番では認証Cookie・CSRFトークン・利用者の識別情報・署名用の秘密・有効期限をセッションごとの Durable Object に保存します。月別シフトはメモリだけに保持します。
 
 アプリ用Cookieには `HttpOnly`・`SameSite=Lax` を付け、Workers版では `Secure` も付けます。保存期間や削除の詳細は[認証とデータの保持](docs/architecture.md#認証とデータの保持)を参照してください。
 
 </details>
 
-## 実行環境による違い
-
-<details>
-<summary>Flask版とWorkers版の比較</summary>
-
-画面・API・勤務時間と給与の計算は共通です。通信と保存、静的ファイルの配信を環境ごとに切り替えます。
-
-| 項目 | ローカルのFlask版 | Workers版（ローカル開発を含む） |
-| --- | --- | --- |
-| 入口 | `api.py` | `worker.py` |
-| 実行モード | `test` | `production` |
-| Python | 3.10以上 | 開発用Python 3.14、実行時はPython Workers |
-| 外部通信 | `requests.Session` | Workersの `fetch` |
-| セッション保存 | プロセスのメモリ | Durable Objectストレージ |
-| 静的ファイル | Flaskから配信 | `ASSETS` バインディングから配信 |
-| 再起動後 | ログインし直す | 保存済みセッションを復元し、シフトは再取得 |
-
-詳細は[実行環境ごとの処理](docs/architecture.md#実行環境ごとの処理)を参照してください。
-
-</details>
-
 ## 技術構成
 
-<details>
-<summary>ソースコードの構成</summary>
-
-バックエンドはPython / Flask、フロントエンドはReact・TypeScript・Vite・TanStack Queryです。移行前の配色・レイアウト・操作を維持しています。
-
-```text
-app/
-  domain/          時刻・シフト・メンバーのモデル、勤務時間と給与計算
-  application/     ログイン、シフト参照、検索、キャッシュ制御
-  infrastructure/  らくしふ通信、外部JSON変換、環境別セッション
-  web/             画面・APIルート
-frontend/          React画面、既存デザイン、データ取得
-templates/         Reactを起動するHTMLテンプレート
-static/            キャッシュ基盤とビルド済みCSS・JavaScript
-scripts/           Workers用のビルド準備
-tests/             人工データを使った単体・結合テスト
-api.py             ローカルの入口
-worker.py          WorkersとDurable Objectsの入口
-```
-
-責務とAPIの入出力は[技術仕様](docs/architecture.md)に記載しています。
-
-</details>
+Rust の WebAssembly モジュールで JWT、日時・給与計算、閲覧範囲の判定、シフト API の応答生成を処理します。Workers の HTTP、外部通信、Durable Objects との接続には JavaScript を使います。画面は React・TypeScript・TanStack Query で構成しています。
 
 ## テスト
 
-フロントエンドは`npm test`でキャッシュとReact画面の回帰テスト、`npm run build`で型検査とビルドを行います。
-
-ローカル用の依存を導入した環境で実行します。Windowsでは次のコマンドを使います。
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-macOS / Linuxでは `.venv/bin/python -m unittest discover -s tests -v` を使います。人工データと通信・ストレージの代替実装を使うため、実アカウントは不要です。実接続、ブラウザ操作、Cloudflareへのデプロイはこのテストに含まれません。
+[検証手順](docs/setup.md#テスト)では Rust の単体テスト、ブラウザキャッシュと React のテスト、外部通信を置換した Workers の統合テストを実行します。
 
 ## ドキュメント
 
