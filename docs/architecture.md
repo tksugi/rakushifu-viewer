@@ -1,33 +1,18 @@
 # 技術仕様
 
-Flaskの画面・APIと、シフト・給与の計算を共通に使い、外部通信とセッション保存を実行環境ごとに切り替えます。ローカル版は単一プロセスのメモリ、Workers版はセッションごとのDurable Objectsで状態を管理します。
-
-## 目次
-
-- [アーキテクチャ](#アーキテクチャ)
-- [ログインとらくしふ通信](#ログインとらくしふ通信)
-- [実行環境ごとの処理](#実行環境ごとの処理)
-- [月別キャッシュと画面更新](#月別キャッシュと画面更新)
-- [認証とデータの保持](#認証とデータの保持)
-- [HTTP API](#http-api)
-- [データモデルと表示範囲](#データモデルと表示範囲)
-- [用語](#用語)
-
 ## アーキテクチャ
 
-| 層・入口 | 責務 | 主なファイル |
-| --- | --- | --- |
-| domain | 時刻、シフト、メンバー、閲覧者のモデル。休憩・勤務時間・重複・給与の計算 | `app/domain/models.py`、`services.py` |
-| application | ログイン、日別・月別・メンバー別の参照、検索、給与計算の実行、月別キャッシュ | `app/application/use_cases.py` |
-| ports | 認証・接続・セッション保存に必要な操作のインターフェース | `app/application/ports.py` |
-| infrastructure | らくしふ認証、HTTP通信、外部JSONの変換、保存方式と試行制限 | `app/infrastructure/` |
-| web | HTTP入力の検証、アプリCookie、認証判定、画面・JSON応答 | `app/web/routes.py` |
-| ローカル入口 | Flaskの開発サーバーを起動 | `api.py` |
-| Workers入口 | FlaskをWorkersのWSGIアダプターへ渡し、Durable Objectsを定義 | `worker.py` |
+Docker と本番の両方で同じ WebAssembly と Worker を使用します。
 
-依存方向は`web / infrastructure → application → domain`です。アプリケーション層は外部依存の操作をポートとして扱うため、テストでは通信とセッションを代替実装に置き換えます。
-
-フロントエンドは`frontend/`のReact・TypeScriptです。従来の画面構造とCSSを維持し、TanStack Queryと既存のキャッシュ基盤で、同一オリジンのAPIから画面データを取得します。Viteの生成物は`static/react/`に配置し、`templates/`から起動します。Bootstrap 5.3.0・Bootstrap Icons 1.11.3はjsDelivrから、InterとNoto Sans JPはGoogle Fontsから従来どおり読み込みます。
+| 場所 | 責務 |
+| --- | --- |
+| `src/lib.rs` | らくしふ JSON の検証、店舗・月の絞り込み、各 API のデータ生成、実働と給与の計算 |
+| `src/auth.rs` | JWT の発行と署名・期限・用途の検証 |
+| `src/sample.rs` | 日付に基づく架空データ生成 |
+| `worker/core.js` | Wasm の初期化 |
+| `worker/index.js` | HTTP、Cookie、HTML と静的ファイル |
+| `worker/upstream.js` | fetch、転送先制限、認証引き継ぎと Cookie の分離 |
+| `worker/session.js` | Durable Objects、失効処理、月別キャッシュと試行制限 |
 
 ## ログインとらくしふ通信
 
@@ -35,9 +20,7 @@ Flaskの画面・APIと、シフト・給与の計算を共通に使い、外部
 
 `GET /sample`はログイン不要のサンプル画面です。画面からの参照・給与計算は`/sample/api/calendar`、`/sample/api/shifts`、`/sample/api/staff`、`/sample/api/staff/<user_id>`、`/sample/api/pay/estimate`を使います。入力条件、HTTPメソッド、JSONの項目と計算方法は通常のAPIと共通です。通常の`/api/*`は引き続き認証が必要です。
 
-サンプル専用Blueprintは`SampleUseCases`と`SampleConnection`を使い、リクエストごとに架空データだけを生成します。認証Cookie、通常のセッション、Durable Objects、実データのキャッシュや外部通信を参照せず、アプリCookieも発行・削除しません。Flask・Workersともに同じ実装を使います。画面とAPIの応答には`Cache-Control: no-store`を付けます。Reactの画面・スタイルは通常画面と共通です。Bootstrapやフォントの取得も通常画面と共通です。
-
-給与設定の保存キーはサンプルでは`sample-pay-settings-<user_id>`、通常利用では従来の`pay-settings-<user_id>`です。サンプルを終了しても通常のセッションは削除しません。
+サンプルは認証、ストレージ、外部通信を通らず、毎回同じ年月から架空の60人の予定を生成します。週に3〜6日、6時から24時までの範囲で勤務します。給与計算と閲覧条件は通常表示と共通です。
 
 ### 通常のログイン
 
@@ -68,33 +51,11 @@ Flaskの画面・APIと、シフト・給与の計算を共通に使い、外部
 
 ## 実行環境ごとの処理
 
-### ローカル版
+Docker では `cf dev` の状態永続化を無効にし、コンテナ停止時に認証状態と試行履歴を破棄します。本番では `ctx.exports` から従来と同名の SQLite Durable Objects を利用します。
 
-`requests.Session`が利用者ごとにらくしふのCookieを保持します。認証とシフト取得には各リクエストで20秒のタイムアウトを指定しています。
+`SessionObject` のキー `session` には JSON 文字列を保存します。セッションIDから Object を指定し、署名用の秘密と期限を取得します。`LoginLimitObject` の `attempts` は試行時刻の JSON 配列です。300秒間にIP単位で30回、IPと従業員IDの組み合わせで5回までログインできます。
 
-`MemorySessionStore`は、トークンに紐づく接続・閲覧者・月別キャッシュをプロセスのメモリに置きます。期限切れの削除は、セッションの作成・参照時に実行します。セッション上限は500件で、超過時は期限が最も早いセッションを削除します。
-
-同じセッションのシフト取得とキャッシュ更新はロックで保護します。複数のサーバープロセス間でセッションを共有する実装はありません。プロセスを終了すると認証情報・シフト・ログイン試行履歴が失われます。
-
-### Workers版
-
-`workers.wsgi.entrypoint(app)`がFlaskへの入口です。Python Workersの実行環境からJavaScriptの`fetch`を呼び出し、同期処理からは`pyodide.ffi.run_sync`で非同期通信やDurable Objectの操作を待ちます。
-
-認証Cookieは`WorkerCookieJar`で受け取り、ドメインとパスに合う送信先へ付けます。通信先はHTTPSの次の3ホストに限定し、転送先にも同じ制限を適用します。
-
-- `api.accounts.rakushifu.com`
-- `accounts.rakushifu.com`
-- `skylark.enterprise.rakushifu.com`
-
-Workers版には、ローカル版の`timeout=20`に対応する明示的な通信タイマーは実装していません。リダイレクトは手動で処理し、試行ループの上限を9回に制限しています。
-
-`SESSIONS.getByName(token)`で、アプリのセッションごとに`SessionObject`へアクセスします。ログイン時は利用者情報・Cookie・CSRFトークン・有効期限をストレージへ保存し、最初の当月シフトをObjectのメモリキャッシュへ渡します。
-
-各APIリクエストでは保存済み状態から閲覧者と接続アダプターを復元します。月別データが必要になるとObjectの`month`を呼び、そこでキャッシュ判定と再取得を行います。Objectの再起動後も認証状態は復元できますが、メモリキャッシュは復元せず再取得します。
-
-`LOGIN_LIMITS`は、IP単位とIP・従業員IDの組合せごとに別の`LoginLimitObject`を使います。試行履歴はストレージに保存し、Alarmで削除します。IPは`CF-Connecting-IP`を優先して取得します。
-
-静的ファイルのリクエストもWorkerが受け、Flaskの`/static/<filename>`ルートから`ASSETS.fetch`へ渡します。テンプレートはWorkerに含め、CSSとJavaScriptは静的アセットとして配置します。
+通信は HTTPS の api.accounts.rakushifu.com、accounts.rakushifu.com、skylark.enterprise.rakushifu.com に限定し、転送先も検証します。1リクエストのタイムアウトは20秒です。
 
 ## 月別キャッシュと画面更新
 
@@ -109,9 +70,7 @@ Workers版には、ローカル版の`timeout=20`に対応する明示的な通�
 
 期限切れの月を再取得するとき、期限切れのキャッシュを整理します。月別データをJSONファイルやDBへ永続保存する処理はありません。
 
-Workers版では、APIリクエスト中のアプリケーション層にも一時キャッシュを作ります。同じリクエスト内で利用するためのもので、リクエストをまたぐキャッシュはDurable Objectが担当します。
-
-Reactの画面は`frontend/`に置き、Viteで`static/react/`へビルドします。Flask・Workersは同じHTMLとビルド済みアセットを配信します。Jinja2はログイン／サンプルの起動情報だけを埋め込みます。
+同じ月の取得中は同一セッションの要求間で通信を共有します。ログアウト・失効後の遅延応答は破棄します。React の出力先は `public/static/react/` です。Worker は HTML にローダーと固定のサンプル表示設定を挿入し、静的ファイルを ASSETS から配信します。
 
 ブラウザではTanStack Queryが画面の取得状態を管理し、既存の`static/data-cache.js`がAPIの取得結果をページのメモリだけに保存し、`frontend/hooks.ts`と`frontend/SessionGate.tsx`が描画・自動更新・認証確認を管理します。カレンダーは年月、検索は年月と検索文字列、給与は年月と時給・深夜割増率、日別一覧は日付、スタッフ詳細は年月とスタッフIDをキーにします。最大3か月・合計100件を保持し、参照されていない月・結果から削除します。同じキーの取得中は通信を共有します。月間データをまとめてブラウザへ送る専用APIは追加せず、既存APIを用いて先読みします。
 
@@ -132,7 +91,7 @@ TanStack Queryは既存キャッシュのエントリーを観測し、元の残
 
 認証にはHS256署名のJWTを2種類使います。`app_access` Cookieは1時間、`app_refresh` Cookieはログインから30日（2,592,000秒）です。両方に`HttpOnly`・`SameSite=Lax`・`Path=/`を付け、Workersでは`Secure`も必須です。トークンをJavaScript、localStorage、JSON応答へ渡しません。JWTの内容はランダムなセッションID、発行者・宛先・用途、発行／失効時刻、ランダムな識別子だけで、従業員情報やらくしふの認証Cookieを含みません。
 
-セッションIDは`secrets.token_urlsafe(32)`、署名用の秘密はセッションごとに`secrets.token_urlsafe(48)`で生成し、サーバー側だけに保存します。アクセストークンとリフレッシュトークンには用途別の鍵を導出し、固定のアルゴリズム・issuer・audience・typ・token_useと必須クレームを検証します。署名の検証前に読むセッションIDは、形式を制限した保存先の検索にだけ使います。署名が正しくてもサーバー側の状態が削除・失効していれば拒否するため、ログアウト後にJWTを再利用できません。
+セッションIDは32バイト、署名用の秘密は48バイトの暗号学的乱数を Base64URL で表現します。用途別の鍵を導出し、固定のアルゴリズム・issuer・audience・typ・token_use と必須クレームを検証します。署名検証前のセッションIDは形式を制限した検索にだけ使います。ログアウト後は署名が正しくても拒否します。
 
 `POST /api/auth/refresh`はリフレッシュJWTを検証し、新しいアクセストークンだけをCookieで発行します。リフレッシュトークンは毎回置き換えず、ログイン時の30日という固定期限まで使用します。JSONのPOSTだけを受け付け、異なるOriginとcross-site要求を拒否します。再発行ではセッションの保存期限・Alarm・リフレッシュCookieを延長しません。新しいアクセストークンの期限もセッションの残存期間以内に制限します。
 
@@ -174,7 +133,7 @@ APIはアクセストークンCookieで認証します。リフレッシュト�
 
 従業員IDは入力時点で50文字以下とし、前後の空白を除いた結果が空ならエラーにします。パスワードは必須で500文字以下です。これらは利用者入力の検証条件であり、らくしふ側のパスワード規則を示すものではありません。
 
-リクエスト本文の上限は8KiBです。上限を超えるとJSON形式のエラーをHTTP 413で返します。Workersの入口では、`Content-Length`がない場合も実際に読み込んだバイト数を制限し、Flaskへ渡す前に拒否します。Flaskにも同じ上限を設定しています。
+本文上限は8KiBです。Content-Length とストリームから読み取った実バイト数を検査し、超過時は413を返します。
 
 ### シフト・メンバー・給与
 
@@ -218,33 +177,18 @@ APIはアクセストークンCookieで認証します。リフレッシュト�
 | `502` | らくしふへの通信、認証引き継ぎ、応答形式のエラー |
 | `503` | Durable Objectsの操作に失敗 |
 
-Workersの必須バインディング欠落は構成エラーです。通常の保存先障害とは異なり、すべてを`503`へ変換する処理はありません。
+ストレージ障害は未認証と区別して503を返します。
 
 ## データモデルと表示範囲
 
 | モデル | 主な値 |
 | --- | --- |
-| `TimeOfDay` | 時0〜47、分0〜59。翌日の時刻を24以上の時で表現できる |
+| 時刻（分） | 時0〜47、分0〜59。翌日の時刻を24以上の時で表現できる |
 | `Shift` | 日付、メンバーID、勤務店舗ID、開始・終了、複数の休憩 |
-| `Staff` | ID、名前、年齢、ランク、誕生日、従業員コード、所属店舗ID |
-| `ShiftMonth` | 年月、その月のメンバー一覧とシフト |
-| `Viewer` | アカウントID、本人のスタッフID、所属店舗ID、所属業態ID |
+| メンバー | ID、名前、年齢、ランク、誕生日、従業員コード、所属店舗ID |
+| `Month` | 年月、その月のメンバー一覧とシフト |
+| viewer | アカウントID、本人のスタッフID、所属店舗ID、所属業態ID |
 
 カレンダー・日別一覧・給与は、本人の所属店舗と一致し、開始時刻があるシフトを使います。メンバー詳細は、本人、自店舗に所属する人、表示月に自店舗で勤務する人を参照できます。取得した利用者情報を、そのまま全社名簿として公開するAPIはありません。
-
-## 用語
-
-| 用語 | 意味 |
-| --- | --- |
-| Flask | 画面やHTTP APIを実装するPythonのWebフレームワーク |
-| HTTP API | ブラウザなどからHTTPで呼び出し、データや処理結果を返す窓口 |
-| JSON | APIの入出力や保存状態で使う、キーと値などを表すデータ形式 |
-| セッション | ログインした利用者の認証状態を、複数のリクエストにわたって保持する単位 |
-| Cookie | ブラウザがサイトごとに保存し、リクエスト時にサーバーへ送る値 |
-| WSGI | FlaskなどのPython WebアプリをHTTP実行環境につなぐインターフェース |
-| ポート | アプリケーションが外部通信や保存に求める操作の定義 |
-| キャッシュ | 取得済みデータを一定時間再利用する仕組み |
-| CSRFトークン | らくしふ側のリクエスト検証に使う値。このアプリのCookieとは別 |
-| Alarm | Durable Objectの指定時刻以降に処理を実行する仕組み |
 
 [READMEに戻る](../README.md)

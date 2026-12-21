@@ -1,0 +1,390 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { Miniflare, Response } from 'miniflare';
+import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+
+const root = resolve('.cloudflare/output/v1/workers/default/bundle');
+let calls = 0,
+  schedules = 0,
+  delay,
+  started,
+  failure;
+const config = JSON.parse(readFileSync(resolve(root, '../worker.config.json')));
+config.assets.directory = resolve(root, '../assets');
+config.assets.hasUserWorker = true;
+// Test-only binding for seeding the legacy JSON representation.
+config.env.TEST_SESSIONS = {
+  type: 'durable-object',
+  worker: config.name,
+  exportName: 'SessionObject',
+};
+const { manifest } = config;
+delete manifest.type;
+manifest.modulesRoot = root;
+manifest.modules[manifest.mainModule] = { type: 'esm' };
+for (const [file, module] of Object.entries(manifest.modules))
+  module.contents = readFileSync(resolve(root, file));
+const options = {
+  resourcePersistencePath: mkdtempSync(resolve(tmpdir(), 'viewer-')),
+  cf: false,
+  workers: [
+    {
+      config,
+      dev: {
+        rootPath: resolve(root, '..'),
+        outboundService: {
+          type: 'fetcher',
+          handler: async (request) => {
+            calls++;
+            const url = new URL(request.url);
+            if (url.pathname === '/sign_in_with_employee_code/browser') {
+              const { employee_code } = await request.json();
+              if (employee_code === 'denied')
+                return Response.json(
+                  { type: 'employee_code_account_unauthenticated' },
+                  { status: 401 },
+                );
+              if (employee_code === 'rejected')
+                return new Response('rejected', { status: 403 });
+              return new Response('', {
+                headers: { 'Set-Cookie': 'other=fixture; Path=/' },
+              });
+            }
+            if (url.pathname === '/authenticated_users') {
+              if (request.headers.has('cookie'))
+                return new Response('', { status: 400 });
+              return new Response('<div data-csrf-token="mock">', {
+                headers: {
+                  'Set-Cookie': '_Rakushifu_session=fixture; Path=/ajax',
+                },
+              });
+            }
+            if (request.headers.get('cookie') !== '_Rakushifu_session=fixture')
+              return new Response('', { status: 403 });
+            if (url.pathname === '/ajax/organizations')
+              return Response.json({
+                current_user: {
+                  id: 1,
+                  current_belong_store_id: 7,
+                  current_belong_genre_id: 8,
+                },
+              });
+            if (
+              url.pathname !== '/ajax/admin/v2/schedules' ||
+              request.headers.get('x-csrf-token') !== 'mock' ||
+              url.searchParams.get('store_id') !== '7' ||
+              url.searchParams.get('genre_ids[]') !== '8'
+            )
+              return new Response('', { status: 400 });
+            schedules++;
+            started?.();
+            await delay;
+            if (failure) return new Response('invalid', { status: failure });
+            return Response.json({
+              users: [
+                { id: 1, name: '架空' },
+                { id: 2, name: '対象外', belonging_store_id: 9 },
+              ],
+              shared: [
+                {
+                  date: url.searchParams.get('start_date'),
+                  user_id: 1,
+                  attending_store_id: 7,
+                  start_time: { hour: 22, min: 0 },
+                  end_time: { hour: 2, min: 0 },
+                },
+              ],
+            });
+          },
+        },
+      },
+    },
+  ],
+};
+let mf = new Miniflare(options);
+async function restart() {
+  await mf.dispose();
+  mf = new Miniflare(options);
+}
+after(async () => {
+  await mf.dispose();
+  rmSync(options.resourcePersistencePath, { recursive: true });
+});
+const get = async (path, cookie = '', body, headers = {}) =>
+  mf
+    .dispatchFetch('https://example.test' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      redirect: 'manual',
+      headers: { cookie, 'content-type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    })
+    .then(
+      async (r) =>
+        new Response(await r.arrayBuffer(), {
+          status: r.status,
+          headers: r.headers,
+        }),
+    );
+const signIn = (employee_code = 'example', cookie = '') =>
+  get('/login', cookie, { employee_code, password: 'fixture' });
+const pair = (r) =>
+  r.headers
+    .getSetCookie()
+    .slice(0, 2)
+    .map((c) => c.split(';')[0])
+    .join('; ');
+const session = '/api/session',
+  refresh = '/api/auth/refresh',
+  month = '/api/calendar?year=2031&month=1';
+
+test('public sample is isolated, consistent and private', async () => {
+  const before = calls;
+  const first = await get('/');
+  assert.equal(first.status, 302);
+  for (const path of ['/login', '/sample']) {
+    const r = await get(path);
+    const html = await r.text();
+    assert.match(html, /startup-loading/);
+    assert.match(html, /\/static\/react\/app.js/);
+    assert.doesNotMatch(html, /action="\/logout"/);
+    if (path === '/sample') assert.match(html, /すべて架空/);
+  }
+  const a = await get('/sample' + month);
+  assert.equal(a.headers.get('cache-control'), 'no-store');
+  assert.equal(a.headers.has('set-cookie'), false);
+  const days = await a.json();
+  assert.equal(Object.keys(days).length, 31);
+  const date = Object.keys(days).find((d) => days[d].has_me);
+  const b = await get('/sample/api/shifts?date=' + date);
+  assert.equal(
+    a.headers.get('x-shift-revision'),
+    b.headers.get('x-shift-revision'),
+  );
+  assert.equal((await b.json()).count, days[date].total_count);
+  assert.equal((await get('/sample/api/shifts?date=2026-02-29')).status, 400);
+  assert.equal((await get('/sample/api/staff?year=2026&month=0')).status, 400);
+  assert.equal(calls, before);
+});
+test('body limit, legacy cookie and refresh origin', async () => {
+  assert.equal((await get(session, 'app_session=fixture')).status, 401);
+  assert.equal((await get('/login', '', 'x'.repeat(8193))).status, 413);
+  assert.equal(
+    (await get(refresh, '', {}, { origin: 'https://foreign.test' })).status,
+    403,
+  );
+  assert.equal(
+    (await get(refresh, '', {}, { 'sec-fetch-site': 'cross-site' })).status,
+    403,
+  );
+  assert.equal(
+    (await get(refresh, '', {}, { 'content-type': 'text/plain' })).status,
+    403,
+  );
+  assert.equal((await get(refresh, '', {})).status, 401);
+});
+test('authenticated session, two distinct JWTs, cache and logout', async () => {
+  const r = await signIn();
+  assert.equal(r.status, 200);
+  for (const header of r.headers.getSetCookie())
+    assert.match(header, /HttpOnly; Secure; SameSite=Lax/);
+  const cookie = pair(r);
+  const [access, renew] = cookie.split('; ');
+  assert.equal((await get(session, renew)).status, 401);
+  assert.equal(
+    (await get(session, renew.replace('app_refresh', 'app_access'))).status,
+    401,
+  );
+  assert.equal((await get(refresh, access, {})).status, 401);
+  assert.equal((await get(refresh, renew, {})).status, 200);
+  const info = await (await get(session, cookie)).json();
+  assert.equal(info.user_id, 1);
+  assert.ok(info.expires_in > 2591900);
+  const previous = schedules;
+  const [a, b] = await Promise.all([get(month, cookie), get(month, cookie)]);
+  assert.equal(a.status, 200);
+  assert.equal(
+    a.headers.get('x-shift-revision'),
+    b.headers.get('x-shift-revision'),
+  );
+  assert.equal(a.headers.get('x-app-scope'), info.scope);
+  assert.equal(schedules, previous + 1);
+  assert.equal(
+    (await get('/api/staff/2?year=2031&month=1', cookie)).status,
+    404,
+  );
+  const pay = await get('/api/pay/estimate', cookie, {
+    year: 2031,
+    month: 1,
+    hourly_wage: 1000,
+    night_bonus_percent: 25,
+    store_id: 9,
+  });
+  assert.equal((await pay.json()).estimated_yen, 5000);
+  assert.equal((await get('/logout', cookie, {})).status, 302);
+  assert.equal((await get(session, cookie)).status, 401);
+  assert.equal((await get(refresh, cookie, {})).status, 401);
+});
+
+test('invalid credentials, upstream rejection, per-user limit', async () => {
+  assert.equal((await signIn('rejected')).status, 502);
+  for (let i = 0; i < 5; i++)
+    assert.equal((await signIn('denied')).status, 401);
+  const before = calls;
+  assert.equal((await signIn('denied')).status, 429);
+  assert.equal(calls, before);
+});
+test('relogin revokes only the replaced session', async () => {
+  const a = pair(await signIn('a')),
+    b = pair(await signIn('b'));
+  const scopes = await Promise.all(
+    [a, b].map(async (c) => (await (await get(session, c)).json()).scope),
+  );
+  assert.notEqual(...scopes);
+  const c = pair(await signIn('c', a));
+  assert.equal((await get(session, a)).status, 401);
+  for (const current of [b, c])
+    assert.equal((await get(session, current)).status, 200);
+});
+test('login prefetch uses JST and bounded cache evicts the oldest month', async () => {
+  const cookie = pair(await signIn('cache'));
+  const d = new Date(Date.now() + 32400000);
+  const current =
+    '/api/calendar?year=' +
+    d.getUTCFullYear() +
+    '&month=' +
+    (d.getUTCMonth() + 1);
+  const before = schedules;
+  const a = await get(current, cookie);
+  assert.equal(schedules, before);
+  for (const m of [1, 2, 3])
+    await get('/api/calendar?year=1999&month=' + m, cookie);
+  const b = await get(current, cookie);
+  assert.notEqual(
+    a.headers.get('x-shift-revision'),
+    b.headers.get('x-shift-revision'),
+  );
+  assert.equal(schedules, before + 4);
+});
+test(
+  'logout during a fetch prevents a late response and storage resurrection',
+  { timeout: 5000 },
+  async () => {
+    const cookie = pair(await signIn('race'));
+    let release;
+    delay = new Promise((resolve) => (release = resolve));
+    const pending = new Promise((resolve) => (started = resolve));
+    const result = get(month, cookie);
+    await pending;
+    try {
+      assert.equal((await get('/logout', cookie, {})).status, 302);
+    } finally {
+      release();
+      delay = started = undefined;
+    }
+    assert.equal((await result).status, 401);
+    assert.equal((await get(session, cookie)).status, 401);
+  },
+);
+test('invalid upstream JSON fails closed, credentials expiry revokes session', async () => {
+  const cookie = pair(await signIn('expiry'));
+  try {
+    failure = 200;
+    assert.equal((await get(month, cookie)).status, 502);
+    failure = 403;
+    const expired = await get(month, cookie);
+    assert.equal(expired.status, 401);
+    assert.equal(expired.headers.getSetCookie().length, 3);
+    assert.equal((await get(refresh, cookie, {})).status, 401);
+  } finally {
+    failure = undefined;
+  }
+});
+test('SQLite session survives restart but the shift cache does not', async () => {
+  const cookie = pair(await signIn('restore'));
+  const a = await get(month, cookie);
+  assert.equal(a.status, 200);
+  await restart();
+  const b = await get(month, cookie);
+  assert.equal(b.status, 200);
+  assert.equal(a.headers.get('x-app-scope'), b.headers.get('x-app-scope'));
+  assert.notEqual(
+    a.headers.get('x-shift-revision'),
+    b.headers.get('x-shift-revision'),
+  );
+  assert.equal((await get('/logout', cookie, {})).status, 302);
+  await restart();
+  assert.equal((await get(session, cookie)).status, 401);
+});
+test('static assets and authenticated HTML shell', async () => {
+  const r = await get('/static/react/app.js');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /javascript/);
+  const cookie = pair(await signIn('page'));
+  assert.match(await (await get('/', cookie)).text(), /action="\/logout"/);
+  assert.equal((await get('/login', cookie)).status, 302);
+});
+
+test('legacy JSON session and independently signed HS256 claims survive the migration', async () => {
+  const ns = await mf.getDurableObjectNamespace('TEST_SESSIONS');
+  const sub = randomBytes(32).toString('base64url');
+  const secret = randomBytes(48).toString('base64url');
+  const t = Math.floor(Date.now() / 1000);
+  const stub = ns.get(ns.idFromName(sub));
+  await stub.create(
+    {
+      viewer: { account_id: 'mock', staff_id: 1, store_id: 7, genre_id: 8 },
+      cookies: [
+        {
+          domain: 'skylark.enterprise.rakushifu.com',
+          path: '/ajax',
+          name: '_Rakushifu_session',
+          value: 'fixture',
+        },
+      ],
+      csrf_token: 'mock',
+      jwt_key: secret,
+      expires_at: t + 2592000,
+      cache_seconds: 120,
+      max_cached_months: 3,
+    },
+    { year: 2000, month: 1 },
+    null,
+  );
+  await restart();
+  function signed(changes = {}, typ = 'access+jwt') {
+    const enc = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const body = {
+      sub,
+      iss: 'rakushifu-viewer',
+      aud: 'rakushifu-viewer:access',
+      iat: t,
+      exp: t + 3600,
+      jti: 'fixture',
+      token_use: 'access',
+      ...changes,
+    };
+    const data = enc({ alg: 'HS256', typ }) + '.' + enc(body);
+    const key = createHmac('sha256', secret).update('jwt:access').digest();
+    return (
+      'app_access=' +
+      data +
+      '.' +
+      createHmac('sha256', key).update(data).digest('base64url')
+    );
+  }
+  assert.equal((await get(session, signed())).status, 200);
+  assert.equal((await get(month, signed())).status, 200);
+  for (const claims of [
+    { iss: 'other' },
+    { aud: 'other' },
+    { iat: t + 300 },
+    { exp: t + 3601 },
+    { jti: undefined },
+    { token_use: 'refresh' },
+  ])
+    assert.equal((await get(session, signed(claims))).status, 401);
+  assert.equal((await get(session, signed({}, 'refresh+jwt'))).status, 401);
+});

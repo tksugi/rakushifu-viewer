@@ -1,0 +1,127 @@
+use super::*;
+
+fn shift(start: i64, end: Option<i64>, rests: Vec<(i64, i64)>) -> Shift {
+    Shift {
+        day: NaiveDate::from_ymd_opt(2024, 2, 29).unwrap(),
+        id: 1,
+        start,
+        end,
+        rests,
+    }
+}
+#[test]
+fn overnight_breaks_are_clipped_merged_and_counted_once() {
+    let s = shift(
+        21 * 60,
+        Some(120),
+        vec![(1200, 1275), (1380, 30), (1440, 1500), (1560, 1600)],
+    );
+    assert_eq!(s.totals(), (300, 165, 120));
+    assert_eq!(s.breaks()[1], "23:00 - 0:30");
+    assert_eq!(s.breaks()[2], "24:00 - 25:00");
+}
+#[test]
+fn overnight_and_next_day_notation_agree() {
+    for end in [60, 1500] {
+        let s = shift(1260, Some(end), vec![(1275, 1305), (1350, 1380)]);
+        assert_eq!(s.totals(), (240, 180, 150));
+    }
+}
+#[test]
+fn night_boundaries_and_missing_end() {
+    assert_eq!(shift(0, Some(301), vec![]).totals(), (301, 301, 300));
+    assert_eq!(shift(300, Some(1320), vec![]).totals(), (1020, 1020, 0));
+    assert_eq!(shift(1320, None, vec![]).totals(), (0, 0, 0));
+}
+#[test]
+fn pay_rounds_once_after_adding_the_month() {
+    let month = Month {
+        shifts: vec![
+            shift(600, Some(601), vec![]),
+            shift(600, Some(601), vec![]),
+            shift(0, None, vec![]),
+        ],
+        ..Default::default()
+    };
+    let result = month
+        .render(
+            &json!({"op":"pay","hourly_wage":"1005.0","night_bonus_percent":25}),
+            1,
+            7,
+        )
+        .unwrap();
+    assert_eq!(result["estimated_yen"], 34);
+    assert_eq!(result["shift_count"], 3);
+    assert_eq!(result["scheduled_minutes"], 2);
+}
+#[test]
+fn only_authenticated_store_and_requested_month_are_visible() {
+    let date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
+    let data = json!({"users":[{"id":1,"name":"本人"},{"id":2,"name":"応援"},{"id":3,"name":"対象外"}],"shared":[
+ {"user_id":2,"attending_store_id":"7","date":"2024-02-29","start_time":{"hour":23,"min":0},"end_time":{"hour":25,"min":0},"rest_times":[{"start_hour":0,"start_minute":0,"end_hour":0,"end_minute":30}]},
+ {"user_id":3,"attending_store_id":9,"date":"2024-02-28","start_time":{"hour":6,"min":0}},
+ {"user_id":3,"attending_store_id":7,"date":"2024-03-01","start_time":{"hour":6,"min":0}}]});
+    let month = parse(&data, 7, date).unwrap();
+    assert_eq!(month.shifts.len(), 1);
+    let detail = |id| month.render(&json!({"op":"detail","id":id}), 1, 7).unwrap();
+    assert_eq!(detail(2)["schedules"][0]["duration_minutes"], 90);
+    assert_eq!(detail(2)["total_work_minutes"], 90);
+    assert!(detail(3)["error"].is_string());
+    assert_eq!(detail(1)["name"], "本人");
+    let mut invalid = data;
+    invalid["shared"][0]["start_time"]["hour"] = json!(48);
+    assert!(parse(&invalid, 7, date).is_none());
+}
+#[test]
+fn staff_sort_precedes_limit() {
+    let mut m = Month::default();
+    for id in 1..=110 {
+        m.staff.insert(
+            id,
+            json!({"name":"架空","employee_code":(111-id).to_string(),"belonging_store_id":7}),
+        );
+    }
+    let list = m.render(&json!({"op":"staff"}), 0, 7).unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 100);
+    assert_eq!(list[0]["employee_code"], "1");
+    assert_eq!(list[99]["employee_code"], "100");
+}
+#[test]
+fn sample_is_stable_for_leap_year_and_non_leap_months() {
+    for (year, month) in [(2024, 2), (2025, 2), (2026, 10)] {
+        let date = NaiveDate::from_ymd_opt(year, month, 1).unwrap();
+        let m = sample::generate(date);
+        assert_eq!(m.staff.len(), 60);
+        assert!(m.shifts.len() > 800);
+        for id in m.staff.keys() {
+            let shifts: Vec<_> = m.shifts.iter().filter(|s| s.id == *id).collect();
+            assert!(shifts.len() >= 10);
+            assert!(
+                shifts
+                    .iter()
+                    .all(|s| s.start >= 360 && s.finish() <= 1440 && s.totals().1 > 0)
+            );
+        }
+        let days = |m: Month| m.render(&json!({"op":"calendar"}), 9999990001, 999999);
+        assert_eq!(days(m), days(sample::generate(date)));
+    }
+}
+#[test]
+fn jwt_is_scoped_revocable_and_bounded() {
+    let id = "a".repeat(43);
+    let token = auth::issue("fixture", "access", &id, 100, 10000, "test").unwrap();
+    assert_eq!(auth::subject(&token), Some(id.clone()));
+    for (k, kind, t, d, expected) in [
+        ("fixture", "access", 100, 10000, true),
+        ("fixture", "access", 99, 10000, false),
+        ("fixture", "access", 3700, 10000, false),
+        ("fixture", "access", 100, 3699, false),
+        ("changed", "access", 100, 10000, false),
+        ("fixture", "refresh", 100, 10000, false),
+    ] {
+        assert_eq!(auth::verify(&token, k, kind, t, d), expected);
+    }
+    assert!(auth::issue("fixture", "access", &id, 100, 100, "test").is_none());
+    let short = auth::issue("fixture", "access", &id, 100, 101, "test").unwrap();
+    assert!(!auth::verify(&short, "fixture", "access", 101, 101));
+}

@@ -1,0 +1,292 @@
+import { execute, issue, subject, query, japan_month, verify } from './core.js';
+import { random, now, load } from './session.js';
+import { login, Failure } from './upstream.js';
+import index from '../templates/index.html?raw';
+import signIn from '../templates/login.html?raw';
+import styles from '../templates/_startup_styles.html?raw';
+import loader from '../templates/_startup_loader.html?raw';
+export { SessionObject, LoginLimitObject } from './session.js';
+
+const sampleViewer = { staff_id: 9999990001, store_id: 999999 };
+const error = (status, message) =>
+  Response.json({ error: message }, { status });
+const unauthorized = () => error(401, 'ログインが必要です');
+const invalid = (status = 400) => error(status, 'リクエストが不正です');
+const redirect = (location) =>
+  new Response(null, { status: 302, headers: { location } });
+
+function page(template, sample) {
+  let html = template
+    .replace('<!--styles-->', styles)
+    .replace('<!--loader-->', loader)
+    .replace(
+      '<!--sample-->',
+      sample ? 'サンプル表示 · すべて架空のデータです。' : '',
+    )
+    .replace('<!--prefix-->', sample ? '/sample' : '');
+  if (sample) html = html.replace(/<!--logout-->.*?<!--end-->/, '');
+  return new Response(html, {
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
+}
+
+async function readBody(request) {
+  const tooBig = () => new Failure(413, 'リクエストが大きすぎます');
+  if (Number(request.headers.get('content-length')) > 8192) throw tooBig();
+  if (!request.body) return null;
+  const bytes = new Uint8Array(8192);
+  let size = 0;
+  for await (const part of request.body) {
+    if (size + part.length > bytes.length) throw tooBig();
+    bytes.set(part, size);
+    size += part.length;
+  }
+  if (
+    !/^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i.test(
+      request.headers.get('content-type') || '',
+    )
+  )
+    return null;
+  try {
+    const value = JSON.parse(
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)),
+    );
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return value;
+  } catch {}
+  return null;
+}
+
+async function auth(request, objects, kind) {
+  const prefix = 'app_' + kind + '=';
+  const token = request.headers
+    .get('cookie')
+    ?.split(';')
+    .map((x) => x.trim())
+    .find((x) => x.startsWith(prefix))
+    ?.slice(prefix.length);
+  const sub = token && subject(token);
+  if (!sub) return null;
+  const stub = objects.SessionObject.getByName(sub);
+  const context = await stub.context();
+  if (
+    !context?.secret ||
+    !verify(token, context.secret, kind, now(), context.deadline)
+  )
+    return null;
+  if (!context.scope) {
+    const hash = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode('browser-cache:' + sub),
+    );
+    context.scope = Array.from(new Uint8Array(hash), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('');
+  }
+  return { ...context, stub, sub };
+}
+
+function cookie(response, name, value = '', age = 0) {
+  response.headers.append(
+    'set-cookie',
+    'app_' +
+      name +
+      '=' +
+      value +
+      '; Max-Age=' +
+      age +
+      '; Path=/; HttpOnly; Secure; SameSite=Lax',
+  );
+}
+function clear(response) {
+  for (const name of ['access', 'refresh', 'session']) cookie(response, name);
+  return response;
+}
+function issued(session, pair) {
+  const t = Math.floor(now()),
+    deadline = Math.floor(session.deadline);
+  const response = Response.json({
+    message: pair ? 'ログイン成功' : 'アクセストークンを更新しました',
+  });
+  for (const kind of pair ? ['access', 'refresh'] : ['access']) {
+    const token = issue(
+      session.secret,
+      kind,
+      session.sub,
+      t,
+      deadline,
+      random(),
+    );
+    if (!token) return clear(unauthorized());
+    cookie(
+      response,
+      kind,
+      token,
+      Math.min(deadline - t, kind === 'access' ? 3600 : 2592000),
+    );
+  }
+  if (pair) cookie(response, 'session');
+  return response;
+}
+
+async function start(request, body, objects) {
+  if (!body) return invalid();
+  const { employee_code: code, password } = body;
+  if (
+    typeof code !== 'string' ||
+    !code.trim() ||
+    typeof password !== 'string' ||
+    !password
+  )
+    return error(400, '従業員IDとパスワードを入力してください');
+  if ([...code].length > 50 || [...password].length > 500)
+    return error(400, '入力が長すぎます');
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const limits = objects.LoginLimitObject;
+  if (
+    !(await limits.getByName('ip:' + ip).allow(30)) ||
+    !(await limits.getByName('employee:' + ip + ':' + code.trim()).allow(5))
+  )
+    return error(429, 'ログイン試行が多すぎます。しばらく待ってください');
+  const q = JSON.parse(japan_month(now()));
+  let state, initial;
+  try {
+    state = await login(code.trim(), password);
+    initial = await load(state, q);
+  } catch (e) {
+    if (e instanceof Failure) throw e;
+    return error(502, 'らくしふへ接続できません');
+  }
+  const sub = random(),
+    secret = random(48),
+    deadline = now() + 2592000;
+  Object.assign(state, {
+    jwt_key: secret,
+    expires_at: deadline,
+    cache_scope: crypto.randomUUID(),
+    cache_seconds: 120,
+    max_cached_months: 3,
+  });
+  const previous =
+    (await auth(request, objects, 'refresh')) ||
+    (await auth(request, objects, 'access'));
+  await objects.SessionObject.getByName(sub).create(state, q, initial);
+  if (previous) await previous.stub.remove();
+  return issued({ sub, secret, deadline }, true);
+}
+
+async function route(request, env, objects) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method === 'HEAD' ? 'GET' : request.method;
+  const body = await readBody(request);
+  if (path.startsWith('/static/') && method === 'GET')
+    return env.ASSETS.fetch(request);
+  if (path === '/login' && method === 'POST')
+    return start(request, body, objects);
+  if (path === '/logout' && method === 'POST') {
+    const session =
+      (await auth(request, objects, 'refresh')) ||
+      (await auth(request, objects, 'access'));
+    if (session) await session.stub.remove();
+    return clear(redirect('/login'));
+  }
+  if (path === '/api/auth/refresh' && method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (
+      !body ||
+      request.headers.get('sec-fetch-site') === 'cross-site' ||
+      (origin !== null && origin !== url.origin)
+    )
+      return invalid(403);
+    const session = await auth(request, objects, 'refresh');
+    return session ? issued(session, false) : clear(unauthorized());
+  }
+  if (method === 'GET' && (path === '/' || path === '/login')) {
+    const session =
+      (await auth(request, objects, 'access')) ||
+      (await auth(request, objects, 'refresh'));
+    if (path === '/') return session ? page(index, false) : redirect('/login');
+    return session ? redirect('/') : page(signIn, false);
+  }
+  if (method === 'GET' && path === '/sample') return page(index, true);
+  const match = path.match(
+    /^(\/sample)?\/api\/(session|calendar|shifts|staff(?:\/\d+)?|pay\/estimate)$/,
+  );
+  if (!match)
+    return error(
+      ['/', '/sample', '/login', '/logout', '/api/auth/refresh'].includes(path)
+        ? 405
+        : 404,
+      'Not found',
+    );
+  const [, sample, endpoint] = match;
+  const pay = endpoint === 'pay/estimate';
+  if (method !== (pay ? 'POST' : 'GET'))
+    return error(405, 'Method not allowed');
+  const session = sample
+    ? { scope: 'sample', user_id: sampleViewer.staff_id }
+    : await auth(request, objects, 'access');
+  if (!session) return unauthorized();
+  const { scope, user_id } = session;
+  if (endpoint === 'session')
+    return Response.json({
+      scope,
+      user_id,
+      expires_in: sample ? null : Math.max(0, session.deadline - now()),
+    });
+  const params = url.searchParams;
+  if (pay && !body) return invalid();
+  const input = pay
+    ? body
+    : {
+        year: params.get('year'),
+        month: params.get('month'),
+        date: params.get('date'),
+        q: params.get('q'),
+      };
+  const q = JSON.parse(query(endpoint, JSON.stringify(input)));
+  if (q.error) return error(400, q.error);
+  const window = Math.floor(now() / 120) * 120;
+  const result = sample
+    ? {
+        body: execute(JSON.stringify(q), '', JSON.stringify(sampleViewer)),
+        fetched: window,
+        revision: ['sample', q.year, q.month, window].join('-'),
+      }
+    : await session.stub.query(q);
+  if (result.status === 401) return clear(unauthorized());
+  if (!result.body) return error(502, 'らくしふからシフトを取得できません');
+  return new Response(result.body, {
+    status: q.op === 'detail' && JSON.parse(result.body).error ? 404 : 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-App-Scope': scope,
+      'X-Shift-Revision': result.revision,
+      'X-Shift-Fetched-At': String(result.fetched),
+      'X-Shift-Remaining-Seconds': String(
+        Math.max(0, result.fetched + 120 - now()),
+      ),
+    },
+  });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    let response;
+    try {
+      response = await route(request, env, ctx.exports);
+    } catch (e) {
+      response =
+        e instanceof Failure
+          ? error(e.status, e.message)
+          : error(503, 'セッションの保存先に接続できません');
+    }
+    const out = new Response(
+      request.method === 'HEAD' ? null : response.body,
+      response,
+    );
+    out.headers.set('Cache-Control', 'no-store');
+    return out;
+  },
+};
