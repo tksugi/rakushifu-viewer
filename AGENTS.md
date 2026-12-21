@@ -111,7 +111,7 @@ Issueがない場合は、括弧と番号を省略する。番号のためにIss
 PR本文は日本語を基本とし、次を記載する。既存のテンプレートがあれば、その構造を尊重する。
 
 - 解決する問題と、変更後の動作。
-- 利用者・Flask・Workersへの影響。
+- 利用者・Docker・Workersへの影響。
 - 実行した検証のコマンド、環境、結果。
 - 失敗した検証、未実施の検証、その理由と残る不確実性。
 - セキュリティ、個人情報、互換性への影響がある場合はその内容。
@@ -125,7 +125,7 @@ PR本文は日本語を基本とし、次を記載する。既存のテンプレ
 
 通常の調査と検証では、架空の従業員、架空のシフト、mock通信、代替ストレージを使う。実データをコピーして匿名化しただけのfixtureを、無断で作成しない。
 
-`.local-private-data/`、`data/`、`.env`と`.env.*`、ログ、`.wrangler/`、ブラウザのセッション、Workersのストレージやローカル状態には、実データや認証情報が含まれる可能性がある。`output/`も同様に扱う。ユーザーが対象の読み取りを依頼していない限り、中身を開かない。
+`.local-private-data/`、`data/`、`.env`と`.env.*`、ログ、`.cloudflare/`、ブラウザのセッション、Workersのストレージやローカル状態には、実データや認証情報が含まれる可能性がある。`output/`も同様に扱う。ユーザーが対象の読み取りを依頼していない限り、中身を開かない。
 
 パスワード、認証Cookie、CSRFトークン、APIトークン、実在する従業員の氏名・ID・誕生日・勤務予定などを、以下へ含めない。
 
@@ -135,7 +135,7 @@ PR本文は日本語を基本とし、次を記載する。既存のテンプレ
 
 認証情報は値を出力せず、必要な設定の有無を確認する。架空データを使う画面例には、架空であることを明示する。`.gitignore`は漏えい防止の補助であり、追加するファイルの安全性を保証しない。
 
-`APP_ENV=test`はローカル向けの保存方式の名前である。**実際のらくしふにログインし、実データを取得するため、ダミー環境として扱わない。** ローカル起動やWorkersローカル起動も、実アカウントの利用を自動的に許可するものではない。
+Docker の通常ログインも実際のらくしふに接続する。検証には /sample とモックを使う。
 
 ### 5.2 認証・認可・通信で守る条件
 
@@ -163,20 +163,7 @@ PR本文は日本語を基本とし、次を記載する。既存のテンプレ
 
 このアプリは、らくしふのシフト・メンバー情報を閲覧し、予定シフトから給与を概算する非公式アプリである。接続先は現在`skylark`向けである。
 
-| 場所 | 責務 |
-| --- | --- |
-| `app/domain/` | 時刻・シフト・メンバーのモデル、勤務時間・給与計算 |
-| `app/application/` | ユースケース、認証状態、月別キャッシュ、外部依存のポート |
-| `app/infrastructure/` | 外部通信、JSON変換、環境別のセッション保存 |
-| `app/web/` | HTTP入力の検証、認証判定、Cookie、画面・API応答 |
-| `frontend/` | React画面、既存デザイン、TanStack Queryとの接続 |
-| `templates/`、`static/` | 起動HTML、キャッシュ基盤、ビルド済みCSS・JavaScript |
-| `api.py` | ローカルFlaskの入口 |
-| `worker.py` | WorkersとDurable Objectsの入口 |
-| `scripts/prepare_worker.py` | Workers用の配布ファイルの準備 |
-| `tests/` | 人工データによる単体・結合・回帰テスト |
-
-依存方向は`web / infrastructure → application → domain`とする。domainへFlask、requests、Workers、ストレージ操作を持ち込まない。外部通信と保存はポート・アダプターを通し、テストで置換できる構造を保つ。
+実装の責務は[技術仕様](docs/architecture.md)を参照する。Rustの計算・認証処理へネットワークやストレージ操作を持ち込まない。通信と保存は worker/ に置き、テストで置換できる構造を保つ。
 
 依頼に必要な範囲を変更し、無関係な全面整形やリファクタリングを混ぜない。大きな責務変更、新しいフレームワーク、APIの破壊変更、保存形式の非互換変更は、実装前に影響と移行案を提案する。
 
@@ -198,23 +185,7 @@ APIの項目、型、HTTPステータス、Cookie、日時の意味を無断で�
 
 ### 7.1 現在実行できる必須チェック
 
-コード変更では、ローカル用依存を導入したPythonで既存unittestを全件実行する。以下はリポジトリ直下で実行する。
-
-```powershell
-# Windows：既存のローカル用仮想環境を使う
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-```sh
-# 対応するローカル用Python環境を使う場合
-python -m unittest discover -s tests -v
-```
-
-`.venv`がなければ、[起動・デプロイガイド](docs/setup.md)に従いローカル用の環境を準備する。ローカル版はPython 3.10以上と`requirements-local.txt`を使う。ルートの`pyproject.toml`はWorkers向けPython 3.14用であり、ローカル環境の依存設定として代用しない。
-
-テストは人工データと代替実装を使い、実アカウントや本番通信を必要としない。テスト全件の成功だけで、ブラウザ・実接続・Workersランタイムまで検証済みとは扱わない。
-
-React・TypeScript・依存・画面ビルドを変更した場合は、Node.js 22.12以上のLTS版で`npm ci`・`npm test`・`npm run build`も実行する。`npm test`は既存キャッシュとReactの架空データによる回帰テスト、`npm run build`は型検査と配信用ファイルの生成を行う。`static/react/`は生成物のため直接編集・コミットしない。
+[起動・デプロイガイド](docs/setup.md#テスト)に従い、Rust の整形・Clippy・単体テスト、npm ci、npm test、npm run build、npm run test:worker、cf deploy --prebuilt --dry-run を実行する。実接続やデプロイとは区別して報告する。
 
 ### 7.2 変更の種類ごとに確認を追加する
 
@@ -234,23 +205,11 @@ React・TypeScript・依存・画面ビルドを変更した場合は、Node.js 
 
 UIを確認するために実アカウントへログインしない。既存の架空データを使うか、外部通信を置き換える。代替方法が用意できなければ、その検証は未実施として報告する。
 
-安全な依存置換の入口は`app.create_app(config, use_cases=...)`である。`tests/test_shift_architecture.py`の`FakeAuthenticator`、`FakeConnection`と`ShiftUseCases`の組み立てを参考に、認証・シフト取得を架空データの実装へ置き換える。`TESTING=True`だけでは実通信を止められない。画面検証用の既成の起動コマンドがあるとは仮定せず、使うアプリの接続先が置換済みか確認する。
+tests/worker.mjs の Miniflare outboundService で外部通信を置換する。ブラウザの確認には /sample を使う。
 
 ### 7.3 Workersのビルドでは生成物と状態を区別する
 
-Workers用の準備は次の手順で行う。必要なNode.js・Python・uvの条件は[起動・デプロイガイド](docs/setup.md)と[CI](.github/workflows/ci-deploy.yml)で確認する。
-
-```sh
-npm ci
-npm run build
-python scripts/prepare_worker.py
-```
-
-`prepare_worker.py`は`.worker-build`全体を削除して再作成する。内部のローカルセッションも失われるため、実行前に保護すべき状態がないか、内容を読み取らずに確認する。実データが含まれる可能性を排除できない場合は、その場所で実行せず、ダミー状態だけを持つ別worktreeで検証する。既存状態を削除する必要がある場合は、対象を示してユーザーの明示的な依頼を受ける。
-
-ソースは元の`app/`、`worker.py`、`templates/`、`static/`などで修正する。`.worker-build`や依存の生成物を修正して完了にしない。Workersの配布対象となるソースを変更し、Workersの検証を行う場合は、配布ファイルを再作成する。
-
-ビルド準備の成功は、Workersの起動・実通信・デプロイの成功を意味しない。必要な実行検証を別途行い、実施した範囲を分けて報告する。検証目的で`pywrangler deploy`を実行しない。
+npm run build は wasm-bindgen、フロントの型検査・ビルド、cf build を実行する。生成先の worker/pkg、public、.cloudflare/output を直接編集しない。.cloudflare の状態を無断で削除しない。検証に本番デプロイを使わない。
 
 ### 7.4 失敗・未検証を隠さない
 
@@ -270,12 +229,10 @@ python scripts/prepare_worker.py
 
 | 対象 | 導入方針 |
 | --- | --- |
-| Python lint・整形 | Ruff |
-| Python型検査 | mypy。計算・ユースケース層から段階的に対象を広げる |
 | JavaScript lint | ESLint |
 | JavaScript・HTML・CSS整形 | Prettier。テンプレート構文を含め、対応可能な範囲を設定で確定する |
 | 秘密情報 | コミット・配布物への混入検査 |
-| 依存関係 | Python・npm依存の脆弱性検査 |
+| 依存関係 | Cargo・npm依存の脆弱性検査 |
 
 未整備のチェックを必須コマンドとして実行させたり、実施済みとして報告したりしない。既存コードの書式に合わせる。ツール導入時はバージョン、対象、除外、実行コマンド、CIを整備し、この文書へ正式な手順を反映する。
 
@@ -283,7 +240,7 @@ python scripts/prepare_worker.py
 
 ### 8.2 CIの現在の制約
 
-現状の[CI](.github/workflows/ci-deploy.yml)は、main・dev向けPR、main・devへのpush、手動実行を対象とする。devへのpushとPRではテストのみを実行し、デプロイはmainへのpushまたはmainの手動実行でテストに成功した場合だけ行う。テストはPython 3.10のローカル用unittestに加え、Node.js 22でフロントのテスト・型検査・ビルドとWorkers配布準備を確認する。WorkersのPython 3.14での実行やブラウザ操作をすべて検証するものではない。
+[CI](.github/workflows/ci-deploy.yml)は main・dev 向けPR、両ブランチのpush、手動実行で第7節の検証を行う。本番デプロイは main のpushまたは手動実行でテスト成功時だけ行う。
 
 dev向けPRでも、対象コミットの「ローカルテスト」のCI結果を確認する。CI追加前のコミットや設定を含まないブランチなど、dev向けCIが動かない場合はローカルの必須検証結果と「dev向けCI未実行」を明記し、CI成功として扱わない。
 
@@ -293,7 +250,7 @@ main向けリリース・hotfix PRでは、対象コミットの既存CI結果�
 
 mainへのpushとmainの手動ワークフロー実行は、現行CIのテスト成功後にCloudflareへ自動デプロイされる。PRのマージもmainを更新するため、本番反映を伴う操作として扱う。自動デプロイは維持する。
 
-`pywrangler deploy`などの直接デプロイ、mainのワークフロー実行、マージによる本番反映は、ユーザーの明示的な依頼を受けて行う。ワークフロー実行には`Re-run jobs`や`Re-run failed jobs`による再実行も含む。認証情報が設定済みであることは許可の代わりにならない。
+`cf deploy --prebuilt`などの直接デプロイ、mainのワークフロー実行、マージによる本番反映は、ユーザーの明示的な依頼を受けて行う。ワークフロー実行には`Re-run jobs`や`Re-run failed jobs`による再実行も含む。認証情報が設定済みであることは許可の代わりにならない。
 
 リリースではコード変更だけでなく、設定、バインディング、Durable Objectsの保存形式、既存セッションへの影響を確認する。コードを戻しても保存形式やデータまで戻るとは限らない。
 
@@ -301,18 +258,17 @@ mainへのpushとmainの手動ワークフロー実行は、現行CIのテスト
 
 ## 10. 依存・生成物・文書を変更と一緒に管理する
 
-依存関係を追加・更新する場合は、必要性、標準機能や既存依存で代替できるか、ライセンス、既知の脆弱性、Flask／Workers両環境での互換性を確認する。目的に必要な通常の依存変更はPRまで自律的に進めてよい。
+依存関係を追加・更新する場合は、必要性、標準機能や既存依存で代替できるか、ライセンス、既知の脆弱性、Docker／Workers両環境での互換性を確認する。目的に必要な通常の依存変更はPRまで自律的に進めてよい。
 
 | ファイル | 扱い |
 | --- | --- |
-| `requirements-local.txt` | ローカルFlask用依存 |
-| `pyproject.toml`、`uv.lock`、`pylock.toml` | Workers向け依存。変更時は関連するlockファイルの生成手順を確認して整合させる |
+| `Cargo.toml`、`Cargo.lock` | Rust依存。wasm-bindgen と CLI の版を一致させる |
 | `package.json`、`package-lock.json` | npmの開発用依存。導入は`npm ci`を基本とする |
-| `wrangler.toml` | Workers設定。公開先・バインディング・保存形式に関係する変更を確認する |
+| `cloudflare.config.ts` | Workers設定。公開先・バインディング・保存形式を確認する |
 
 lockファイルを理由なく削除・全面更新しない。生成ツールを使って更新し、意図しない依存の変更を確認する。設定ファイル、CI、lockに矛盾するバージョンを文書だけで指示しない。
 
-`node_modules/`、`python_modules/`、`.worker-build/`、仮想環境、`static/react/`、キャッシュ、ローカル状態、ログはコミットしない。ビルドへコピーするファイルを増やす場合は、ソースのみを配布する既存の方針を保ち、実データや秘密が混ざらないか確認する。
+node_modules、target、worker/pkg、public、.cloudflare、キャッシュ、ローカル状態、ログはコミットしない。配布物と Docker のビルドコンテキストへ実データや秘密を混ぜない。
 
 実装を変更してREADME・docs・この文書の記載が古くなる場合は、関連箇所を更新する。
 
