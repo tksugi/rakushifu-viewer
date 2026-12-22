@@ -1,3 +1,4 @@
+import { ShiftActions } from "./Manual";
 import { WorkerCard } from './WorkerCard';
 import { useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -65,7 +66,7 @@ function DetailContent({ app, initial, visible, onClose, returnFocus }: { app: A
               {day.value.workers.length ? day.value.workers.map((worker, index, workers) => <div key={`${worker.user_id}:${index}`}>
               {day.value!.has_my_shift && index > 0 && workers[index - 1].is_me && <div className="separator">一緒に出勤するスタッフ</div>}
               {day.value!.has_my_shift && !worker.is_me && !worker.is_overlapping && (index === 0 || workers[index - 1].is_me || workers[index - 1].is_overlapping) && <div className="separator">時間が被っていないスタッフ</div>}
-              <WorkerCard worker={worker} select={id => push({ kind: 'staff', id, month: dateParts(date) })}
+              <WorkerCard worker={worker} actions={worker.is_me && !app.prefix ? <ShiftActions app={app} date={date} worker={worker} /> : null} select={id => push({ kind: 'staff', id, month: dateParts(date) })}
                 prefetch={id => void app.prefetch(staffDescriptor(dateParts(date), id))} />
             </div>) : <Empty>予定されているシフトはありません</Empty>}
             </DayTabs>}

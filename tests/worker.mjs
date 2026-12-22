@@ -388,3 +388,45 @@ test('legacy JSON session and independently signed HS256 claims survive the migr
     assert.equal((await get(session, signed(claims))).status, 401);
   assert.equal((await get(session, signed({}, 'refresh+jwt'))).status, 401);
 });
+
+test('private daily overrides survive logout, replace payroll, and delete safely', async () => {
+  let cookie = pair(await signIn('manual-test'));
+  let scope = (await (await get(session, cookie)).json()).scope;
+  const date = '2031-01-01';
+  const day = '/api/shifts?date=' + date;
+  const data = { date, start: '09:00', end: '18:00', rests: [['12:00','13:00']] };
+  async function write(method, body, token = scope) {
+    const response = await mf.dispatchFetch('https://example.test/api/manual', {
+      method, headers: { cookie, 'content-type': 'application/json', 'X-App-Scope': token },
+      body: JSON.stringify(body),
+    });
+    await response.text();
+    return response.status;
+  }
+  assert.equal(await write('PUT', data, 'wrong'), 403);
+  assert.equal(await write('PUT', {...data, rests:[['08:00','10:00']]}), 400);
+  assert.equal(await write('PUT', data), 200);
+  assert.equal(await write('PUT', data), 409);
+  await get('/logout', cookie, {});
+  await restart();
+  cookie = pair(await signIn('manual-test'));
+  scope = (await (await get(session, cookie)).json()).scope;
+  const rows = (await (await get(day, cookie)).json()).workers;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].time, '9:00 - 18:00');
+  const version = rows[0].manual_version;
+  assert.ok(version);
+  assert.equal((await (await get(month, cookie)).json())[date].manual, true);
+  const other = pair(await signIn('manual-other'));
+  assert.equal((await (await get(day, other)).json()).workers[0].time, '22:00 - 2:00');
+  const pay = await get('/api/pay/estimate', cookie, {
+    year: 2031, month: 1, hourly_wage: 1000, night_bonus_percent: 25,
+  });
+  assert.equal((await pay.json()).estimated_yen, 8000);
+  assert.equal(await write('PUT', {date, start:'22:00', end:'02:00', rests:[['00:00','00:30']], version}), 200);
+  assert.equal(await write('DELETE', {date, version}), 409);
+  const updated = (await (await get(day, cookie)).json()).workers[0];
+  assert.equal(updated.time, '22:00 - 26:00');
+  assert.equal(await write('DELETE', {date, version:updated.manual_version}), 200);
+  assert.equal((await (await get(day, cookie)).json()).workers[0].time, '22:00 - 2:00');
+});

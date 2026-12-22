@@ -1337,3 +1337,47 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 .shift-detail-card[data-event]::before { background: var(--event-color); }
 .shift-detail-card[data-event] .worker-age { color: var(--text-secondary); }
 .hour-event { font-size: .8rem; font-weight: 700; color: var(--event-color); }
+/* Personal shift overrides */
+.add-shift, .manual-dialog button, .shift-actions button, .account-panel .logout-link {
+    border: 0; border-radius: 12px; padding: 10px 14px;
+    color: var(--primary-dark); background: var(--primary-50);
+    font-size: .88rem; font-weight: 700; cursor: pointer;
+}
+.add-shift, .manual-dialog .primary { background: var(--primary); color: white; }
+.add-shift:hover, .manual-dialog .primary:hover { background: var(--primary-dark); }
+.account-panel { max-width: 520px; margin: 24px auto; padding: 24px; background: white; border-radius: 20px; }
+.account-panel h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 20px; }
+.account-panel .logout-link { display: flex; width: 100%; justify-content: center; background: #fff1f2; color: #be123c; }
+.account-panel .logout-link span { display: inline; }
+.calendar-day.manual-day, .shift-detail-card.manual-day { background: #fff9db; border-color: #facc15; }
+.manual-day .shift-badge.mine, .manual-day .badge-me { background: #fde047; color: #543800; box-shadow: none; }
+.shift-detail-card.manual-day::before { background: #eab308; }
+.shift-detail-card.is-me { overflow: visible; }
+.shift-detail-card.is-me:focus-within, .shift-detail-card.is-me:has(.shift-options) { z-index: 3; }
+.shift-actions { position: relative; }
+.shift-actions > button { background: transparent; padding: 0; width: 36px; height: 38px; font-size: 1.5rem; color: var(--text-primary); }
+.shift-options { position: absolute; top: 100%; right: 0; padding: 5px; background: white; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 6px 25px #0f172a24; }
+.shift-options button { display: block; width: 110px; background: white; text-align: left; }
+.shift-options button:hover { background: var(--surface-secondary); }
+.shift-options .remove, .manual-dialog [role=alert] { color: #be123c; }
+.manual-shade { position: fixed; inset: 0; background: #0f172a; z-index: 1060; }
+.manual-dialog { background: white; z-index: 1065; border-radius: 22px; padding: 24px; max-height: 92dvh; overflow-y: auto; box-shadow: 0 18px 55px #0f172a33; }
+.manual-dialog h2 { font-size: 1.2rem; font-weight: 750; }
+.manual-dialog p { color: var(--text-secondary); font-size: .87rem; }
+.manual-dialog form { display: grid; gap: 15px; }
+.manual-dialog label, .manual-dialog summary { font-weight: 650; font-size: .9rem; min-width: 0; }
+.manual-dialog input { display: block; width: 100%; min-width: 0; margin-top: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: white; font-size: 16px; color: var(--text-primary); }
+.manual-dialog details { padding: 14px; background: var(--surface-secondary); border-radius: 12px; }
+.manual-dialog details button, .manual-dialog details .time-pair { margin-top: 10px; }
+.time-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.manual-dialog .danger { background: #be123c; color: white; }
+.manual-dialog button:disabled { opacity: .6; }
+@media (max-width: 390px) {
+    .add-shift, .manual-dialog button { font-size: .8rem; padding: 10px; }
+    .manual-dialog { padding: 18px; }
+    .floating-nav .dock-item { padding-inline: 2px; font-size: .67rem; }
+}
+.date-entry { position: relative; }
+.date-entry label { display: block; }
+.date-entry button { position: absolute; bottom: 2px; right: 2px; }
+.date-entry input.date-picker { position: absolute; opacity: 0; pointer-events: none; width: 1px; bottom: 0; right: 0; padding: 0; }
