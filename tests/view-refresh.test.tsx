@@ -236,6 +236,33 @@ describe('React refresh and cache integration', () => {
 });
 
 describe('session and input boundaries', () => {
+  it('changes the shared month by swiping without switching tabs', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const tabs = screen.getByRole('navigation').querySelectorAll('button');
+    expect(Array.from(tabs, tab => tab.textContent)).toEqual(['カレンダー', '給与', 'スタッフ', 'アカウント']);
+    function swipe(dx: number, expected: string, dy = 0, target: Element = main) {
+      fireEvent.touchStart(target, { touches: [{ clientX: 160, clientY: 200 }] });
+      fireEvent.touchEnd(target, { touches: [], changedTouches: [{ clientX: 160 + dx, clientY: 200 + dy }] });
+      expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe(expected + 'のカレンダー');
+    }
+    swipe(-25, '2026年11月');
+    swipe(-80, '2026年11月', 150);
+    swipe(-100, '2026年12月');
+    expect(tabs[0].getAttribute('aria-current')).toBe('page');
+    fireEvent.click(tabs[1]);
+    swipe(-100, '2027年1月');
+    expect(tabs[1].getAttribute('aria-current')).toBe('page');
+    fireEvent.click(tabs[2]);
+    swipe(100, '2027年1月', 0, main.querySelector('#staffSearchInput')!);
+    swipe(100, '2026年12月');
+    expect(tabs[2].getAttribute('aria-current')).toBe('page');
+    fireEvent.click(tabs[3]);
+    swipe(100, '2026年12月');
+    expect(tabs[3].getAttribute('aria-current')).toBe('page');
+  });
+
   it('clears private caches before submitting the existing POST logout', async () => {
     const f = fixture(); await f.app.ensureSession();
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});

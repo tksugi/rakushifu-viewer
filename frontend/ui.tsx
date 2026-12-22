@@ -14,7 +14,7 @@ export function MonthSwitcher({ value, onChange, label = '表示月', variant = 
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="empty-state"><div className="empty-state-icon"><Icon name="calendar-x" /></div><p>{children}</p></div>; }
 export function Loading({ label = '読み込み中…' }: { label?: string }) { return <div className="loading-placeholder"><LoadingIndicator label={label} /></div>; }
-export function StartupLoading({ label = '画面を読み込み中' }: { label?: string }) { return <div className="startup-loading"><LoadingIndicator compact label={label} /></div>; }
+export function StartupLoading({ label = '画面を読み込み中' }: { label?: string }) { return <div className="startup-loading"><LoadingIndicator label={label} /></div>; }
 
 interface ResultState { error: Error | null; isFetching: boolean; data?: Entry<unknown>; value?: unknown; revoked?: boolean; refetch: () => unknown }
 export function Result({ state, children, label = '読み込み中…' }: { state: ResultState; children: ReactNode; label?: string }) {
@@ -23,7 +23,7 @@ export function Result({ state, children, label = '読み込み中…' }: { stat
   return <>
     {state.error ? <p className="data-update-status" role="status">{state.value ? '更新できませんでした。' : state.error.message || 'データを取得できませんでした'}{state.value && state.data ? ` 最終取得：${new Date(state.data.fetchedAt).toLocaleString('ja-JP')}` : ''}<button type="button" onClick={() => state.refetch()} disabled={state.isFetching}>再試行</button></p> : null}
     <div className="result-region" aria-busy={state.isFetching}>
-      {state.isFetching && state.value && !state.error ? <span className="result-refresh"><LoadingIndicator label="更新中" compact /></span> : null}
+      {state.isFetching && state.value && !state.error ? <span role="status" aria-label="更新中" /> : null}
       {children}
     </div>
   </>;
