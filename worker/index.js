@@ -1,3 +1,5 @@
+import { manualStore, validate } from './manual.js';
+export { ManualShiftObject } from './manual.js';
 import { execute, issue, subject, query, japan_month, verify } from './core.js';
 import { random, now, load } from './session.js';
 import { login, Failure } from './upstream.js';
@@ -210,6 +212,22 @@ async function route(request, env, objects) {
     return session ? redirect('/') : page(signIn, false);
   }
   if (method === 'GET' && path === '/sample') return page(index, true);
+  if (path === '/api/manual') {
+    if (!['PUT', 'DELETE'].includes(method)) return error(405, 'Method not allowed');
+    const session = await auth(request, objects, 'access');
+    if (!session) return unauthorized();
+    if (request.headers.get('X-App-Scope') !== session.scope) return error(403, '再ログインしてください');
+    if (!body) return invalid();
+    const q = JSON.parse(query('shifts', JSON.stringify({ date: body.date })));
+    if (q.error) return invalid();
+    const value = method === 'PUT' ? validate(body) : null;
+    if (method === 'PUT' && !value) return error(400, '勤務時間と休憩の範囲・重複を確認してください');
+    if (method === 'DELETE' && !body.version) return invalid();
+    const store = await manualStore(objects, session.viewer, q);
+    if (!await store.change(q.date, body.version ?? null, value))
+      return error(409, '登録済み、または変更されたシフトです。再読み込みして日別画面から操作してください。');
+    return Response.json({ ok: true });
+  }
   const match = path.match(
     /^(\/sample)?\/api\/(session|calendar|shifts|staff(?:\/\d+)?|pay\/estimate)$/,
   );
@@ -248,6 +266,10 @@ async function route(request, env, objects) {
   const q = JSON.parse(query(endpoint, JSON.stringify(input)));
   if (q.error) return error(400, q.error);
   const window = Math.floor(now() / 120) * 120;
+  if (!sample) {
+    const store = await manualStore(objects, session.viewer, q);
+    q.manual = await store.read();
+  }
   const result = sample
     ? {
         body: execute(JSON.stringify(q), '', JSON.stringify(sampleViewer)),
@@ -262,7 +284,7 @@ async function route(request, env, objects) {
     headers: {
       'Content-Type': 'application/json',
       'X-App-Scope': scope,
-      'X-Shift-Revision': result.revision,
+      'X-Shift-Revision': [result.revision, ...Object.values(q.manual ?? {}).map(row => row.version)].join('-'),
       'X-Shift-Fetched-At': String(result.fetched),
       'X-Shift-Remaining-Seconds': String(
         Math.max(0, result.fetched + 120 - now()),

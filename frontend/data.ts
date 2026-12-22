@@ -71,6 +71,21 @@ export class AppData {
     if (response.status === 401) { this.end(); throw new ApiError('ログインが必要です', 401); }
     return response;
   }
+  async saveManual(payload: object, deleting: boolean) {
+    const scope = this.info?.scope;
+    if (!scope || this.prefix) throw new ApiError('ログインが必要です');
+    const response = await this.request('/api/manual', {
+      method: deleting ? 'DELETE' : 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-App-Scope': scope },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new ApiError((await response.json()).error || '保存できませんでした');
+    await this.client.cancelQueries();
+    if (this.ended) return;
+    this.cache.clear();
+    this.cache.scope = scope;
+    await this.client.invalidateQueries();
+  }
   private async refreshAccess() {
     if (this.refresh) return this.refresh;
     this.refreshController = new AbortController();

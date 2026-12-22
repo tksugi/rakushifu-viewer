@@ -8,7 +8,7 @@ afterEach(cleanup);
 describe('graphical loading feedback', () => {
   it('shows no text or actions during React startup, then restores the login and sample actions', () => {
     const view = render(<StartupLoading label="画面を読み込み中" />);
-    expect(screen.getByRole('status', { name: '画面を読み込み中' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: '画面を読み込み中' }).querySelectorAll('[aria-hidden] > span')).toHaveLength(3);
     expect(document.body.textContent).toBe('');
     expect(screen.queryByRole('link')).toBeNull();
     view.rerender(<Login />);
@@ -25,11 +25,12 @@ describe('graphical loading feedback', () => {
     expect(document.body.textContent).toBe('');
   });
 
-  it('keeps cached content usable while a text-free spinner indicates refresh, then removes it', () => {
+  it('keeps cached content usable with only an accessible refresh status until completion', () => {
     const action = vi.fn();
     const state = { value: { synthetic: true }, error: null, isFetching: true, refetch: vi.fn() };
     const view = render(<Result state={state}><button onClick={action}>取得済みの内容</button></Result>);
-    expect(screen.getByRole('status', { name: '更新中' }).textContent).toBe('');
+    const status = screen.getByRole('status', { name: '更新中' });
+    expect(status.childNodes).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: '取得済みの内容' }));
     expect(action).toHaveBeenCalledOnce();
     expect(document.body.textContent).toBe('取得済みの内容');
