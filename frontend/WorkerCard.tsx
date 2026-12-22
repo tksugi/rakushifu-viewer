@@ -2,15 +2,16 @@ import type { Member } from './staffing';
 import { Icon } from './ui';
 
 interface Props extends Member {
+  actions?: React.ReactNode;
   at?: number;
   select: (id: number) => void;
   prefetch?: (id: number) => void;
 }
 
-export function WorkerCard({ worker, event, at, select, prefetch }: Props) {
+export function WorkerCard({ worker, event, at, select, prefetch, actions }: Props) {
   const hourly = at !== undefined;
   const showLast = !hourly && worker.is_same_end;
-  const highlight = worker.is_me ? ' is-me' : showLast ? ' same-end' : '';
+  const highlight = worker.is_me ? (worker.manual_version ? ' is-me manual-day' : ' is-me') : showLast ? ' same-end' : '';
   return <div className={`shift-detail-card${highlight}`} data-event={event}>
     <div className="worker-card-header">
       <div className="worker-identity">
@@ -24,8 +25,9 @@ export function WorkerCard({ worker, event, at, select, prefetch }: Props) {
         {worker.rank && <span className="worker-rank">{worker.rank}</span>}
       </div>
       <div className="worker-badges">
-        {worker.is_me ? <span className="badge-me">あなた</span> : showLast &&
+        {worker.is_me ? <span className="badge-me">{worker.manual_version ? '手動' : 'あなた'}</span> : showLast &&
           <span className="same-end-badge"><Icon name="stars" />Last</span>}
+        {actions}
         {event && <span className="hour-event">{event}</span>}
       </div>
     </div>

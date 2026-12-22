@@ -9,6 +9,7 @@ export default defineConfig({
     env: { ASSETS: bindings.assets() },
     exports: {
       SessionObject: exports.durableObject({ storage: 'sqlite' }),
+      ManualShiftObject: exports.durableObject({ storage: "sqlite" }),
       LoginLimitObject: exports.durableObject({ storage: 'sqlite' }),
     },
   },

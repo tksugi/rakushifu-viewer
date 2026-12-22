@@ -35,6 +35,7 @@ function fixture(initialSessionStatus = 200, prefix = '') {
 async function advance(time = 10) { await act(async () => { await vi.advanceTimersByTimeAsync(time); }); }
 
 beforeEach(() => {
+  document.body.classList.remove("session-checking");
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-02T12:00:00+09:00'));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(performance.now()), 0));
@@ -239,6 +240,7 @@ describe('session and input boundaries', () => {
     const f = fixture(); await f.app.ensureSession();
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
     render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    fireEvent.click(screen.getByRole("button", { name: "アカウントを表示" }));
     fireEvent.click(screen.getByRole('button', { name: 'ログアウト' }));
     expect(f.app.ended).toBe(true); expect(f.end).toHaveBeenCalledWith(false);
     expect(f.app.cache.entries.size).toBe(0); expect(submit).toHaveBeenCalledOnce();

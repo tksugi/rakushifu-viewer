@@ -164,6 +164,9 @@ impl Month {
                     d["total_count"] = json!(num(&d["total_count"])? + 1);
                     if s.id == me {
                         d["has_me"] = json!(true);
+                        if q["manual"][s.day.to_string()].is_object() {
+                            d["manual"] = json!(true);
+                        }
                         d["my_shift_time"] = json!(clock(s.start));
                         d["my_shift_end_time"] = json!(s.end.map(clock))
                     }
@@ -182,6 +185,13 @@ impl Month {
                     let same =
                         s.id != me && s.end.is_some() && mine.is_some_and(|m| m.end == s.end);
                     workers.push(((s.id!=me,!overlap,s.start),json!({"user_id":s.id,"name":u["name"].as_str().unwrap_or("不明"),"age":u["age"],"rank":u["rank_name"],"time":if s.end.is_some(){s.label()}else{"未定".into()},"rest_times":s.breaks(),"is_me":s.id==me,"is_overlapping":overlap,"is_same_end":same})));
+                }
+                if let Some(version) = q["manual"][day.to_string()]["version"].as_str() {
+                    for (_, worker) in &mut workers {
+                        if worker["is_me"] == true {
+                            worker["manual_version"] = json!(version);
+                        }
+                    }
                 }
                 workers.sort_by_key(|w| w.0);
                 Some(
@@ -260,12 +270,32 @@ pub fn execute(query: &str, payload: &str, viewer: &str) -> Option<String> {
     let date = first(&q)?;
     let v: V = serde_json::from_str(viewer).ok()?;
     let store = num(&v["store_id"])?;
-    let month = if payload.is_empty() {
+    let mut month = if payload.is_empty() {
         sample::generate(date)
     } else {
         parse(&serde_json::from_str(payload).ok()?, store, date)?
     };
-    Some(month.render(&q, num(&v["staff_id"])?, store)?.to_string())
+    let me = num(&v["staff_id"])?;
+    // The Worker injects only this authenticated viewer's overrides after query validation.
+    if let Some(rows) = q["manual"].as_object() {
+        month
+            .shifts
+            .retain(|s| s.id != me || !rows.contains_key(&s.day.to_string()));
+        for (key, row) in rows {
+            let day = key.parse::<NaiveDate>().ok()?;
+            if day.with_day(1)? != date {
+                return None;
+            }
+            month.shifts.push(Shift {
+                id: me,
+                day,
+                start: num(&row["start"])?,
+                end: Some(num(&row["end"])?),
+                rests: serde_json::from_value(row["rests"].clone()).ok()?,
+            });
+        }
+    }
+    Some(month.render(&q, me, store)?.to_string())
 }
 
 #[cfg(test)]

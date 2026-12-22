@@ -512,6 +512,12 @@ body {
     border-color: rgba(99,102,241,.15);
 }
 .shift-detail-card.is-me::before {
+    /* Clip the accent to the inner corners without clipping the action menu. */
+    right: 0;
+    width: auto;
+    border-radius: calc(var(--radius-md) - 1px);
+    clip-path: inset(0 calc(100% - 4px) 0 0);
+    pointer-events: none;
     background: linear-gradient(180deg, var(--primary), var(--primary-light));
 }
 
@@ -999,6 +1005,7 @@ body {
 .mobile-month-switcher .month-switch-btn { width: 44px; height: 44px; }
 
 @media (max-width: 759px) {
+    .app-header { display: none; }
     .calendar-sidebar { display: none; }
     .page-shell { padding-top: 12px; }
     .mobile-calendar-overview {
@@ -1337,3 +1344,212 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 .shift-detail-card[data-event]::before { background: var(--event-color); }
 .shift-detail-card[data-event] .worker-age { color: var(--text-secondary); }
 .hour-event { font-size: .8rem; font-weight: 700; color: var(--event-color); }
+/* Personal shift overrides */
+.add-shift, .manual-dialog button, .shift-actions button, .account-panel .logout-link {
+    border: 0; border-radius: 12px; padding: 10px 14px;
+    color: var(--primary-dark); background: var(--primary-50);
+    font-size: .88rem; font-weight: 700; cursor: pointer;
+}
+.add-shift, .manual-dialog .primary { background: var(--primary); color: white; }
+.add-shift:hover, .manual-dialog .primary:hover { background: var(--primary-dark); }
+.account-panel { max-width: 520px; margin: 24px auto; padding: 24px; background: white; border-radius: 20px; }
+.account-panel h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 20px; }
+.account-panel .logout-link { display: flex; width: 100%; justify-content: center; background: #fff1f2; color: #be123c; }
+.account-panel .logout-link span { display: inline; }
+.calendar-day.manual-day, .shift-detail-card.manual-day { background: #e6faf5; border-color: #5acbb7; }
+.manual-day .shift-badge.mine, .manual-day .badge-me { background: #08796f; color: white; box-shadow: none; }
+.shift-detail-card.manual-day::before { background: #08796f; }
+.day-register {
+    align-self: center;
+    flex: none;
+    min-height: 44px;
+    padding: 0 14px;
+    background: white;
+    color: var(--primary-dark);
+    border: none;
+    border-radius: 14px;
+    font-size: .875rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.day-register:hover { background: var(--primary-50); }
+.day-register:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.day-register:disabled { opacity: .65; cursor: wait; }
+@media (max-width: 360px) {
+    .modal-header-custom:has(.day-register) { padding-inline: 16px; gap: 8px; }
+    .day-register { padding-inline: 10px; }
+}
+.shift-detail-card.is-me { overflow: visible; }
+.shift-detail-card.is-me:focus-within, .shift-detail-card.is-me:has(.shift-options) { z-index: 3; }
+.shift-actions { position: relative; }
+.shift-actions > button { background: transparent; padding: 0; width: 36px; height: 38px; font-size: 1.5rem; color: var(--text-primary); }
+.shift-options { position: absolute; top: 100%; right: 0; padding: 5px; background: white; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 6px 25px #0f172a24; }
+.shift-options button { display: block; width: 110px; background: white; text-align: left; }
+.shift-options button:hover { background: var(--surface-secondary); }
+.shift-options .remove, .manual-dialog [role=alert] { color: #be123c; }
+.manual-shade { position: fixed; inset: 0; background: #0f172a; z-index: 1060; }
+.manual-dialog {
+    --gutter: 20px;
+    --field-gap: 16px;
+    width: min(460px, calc(100vw - 24px));
+    height: min(556px, calc(100dvh - 32px));
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+    z-index: 1065;
+    border-radius: 24px;
+    background: white;
+    color: var(--text-primary);
+    box-shadow: 0 20px 64px #0f172a35;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+.manual-dialog header { padding: 24px var(--gutter) 20px; }
+.manual-dialog h2 { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.35; outline: none; }
+.manual-dialog p { margin: 8px 0 0; color: var(--text-secondary); font-size: .875rem; line-height: 1.55; }
+.manual-dialog form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; }
+.manual-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 16px;
+    scrollbar-gutter: stable both-edges;
+    scrollbar-width: thin;
+    padding: 20px var(--gutter);
+    background: #f4f5fa;
+    border-block: 1px solid #e8eaf1;
+}
+.manual-group { min-width: 0; background: white; border-radius: 16px; padding: 0 var(--field-gap); box-shadow: 0 1px 3px #1725540a; }
+.manual-dialog label, .manual-dialog summary { font-weight: 550; font-size: .95rem; min-width: 0; }
+.manual-dialog :is(button, summary, select):focus-visible,
+.date-control:focus-within { outline: 3px solid #818cf8; outline-offset: 2px; }
+.date-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 68px;
+    font-weight: 550;
+    border-bottom: 1px solid #e8eaf1;
+}
+.manual-dialog .date-control {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px;
+    height: 46px;
+    font-size: 16px;
+    color: var(--primary-dark);
+    background: var(--primary-50);
+    border-radius: 10px;
+}
+.date-control input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 16px;
+}
+.date-control input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: pointer;
+}
+.manual-dialog button { min-height: 44px; font-size: .94rem; }
+.clock-field { min-width: 0; text-align: center; }
+.clock-parts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr);
+    align-items: center;
+    border-radius: 10px;
+    background: #f1f3f8;
+    color: var(--text-primary);
+}
+.clock-parts select {
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    text-align-last: center;
+    cursor: pointer;
+}
+.clock-parts select:is(:hover, :focus) { background: var(--primary-100); color: var(--primary-dark); }
+.clock-parts b { color: var(--text-secondary); }
+.time-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.manual-group .time-pair { width: 100%; column-gap: var(--field-gap); padding: 16px 0; }
+.clock-field > span { display: block; line-height: 20px; font-weight: 550; margin-bottom: 8px; font-size: .875rem; color: var(--text-secondary); }
+.manual-group small { display: block; padding-bottom: 12px; text-align: right; color: var(--primary-dark); }
+.manual-dialog details { margin-top: 16px; }
+.manual-dialog summary { display: flex; align-items: center; min-height: 56px; cursor: pointer; list-style: none; }
+.manual-dialog summary::-webkit-details-marker { display: none; }
+.manual-dialog summary span { margin-left: auto; color: var(--text-secondary); font-size: .85rem; font-weight: 400; }
+.manual-dialog summary::after { content: ''; width: 9px; height: 9px; margin: -4px 4px 0 14px; border: solid #64748b; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.manual-dialog details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+.manual-rest, .manual-dialog details > button { border-top: 1px solid #e8eaf1; }
+.manual-dialog details button { width: 100%; background: transparent; border-radius: 0; }
+.manual-rest button { color: #be123c; margin-top: -10px; }
+.manual-dialog [role=alert] { margin-top: 12px; font-size: .875rem; }
+.manual-dialog footer { padding: 16px var(--gutter) 22px; }
+.manual-total { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; color: var(--text-secondary); font-size: .94rem; }
+.manual-total strong { font-size: 1.15rem; color: var(--text-primary); }
+.manual-dialog footer button { min-height: 48px; padding: 8px 4px; border-radius: 14px; }
+.manual-dialog .primary { background: var(--primary-dark); }
+.manual-dialog button:disabled { opacity: .6; }
+.manual-dialog.manual-confirm {
+    display: block;
+    width: min(308px, calc(100vw - 32px));
+    height: fit-content;
+    max-height: 90dvh;
+    overflow: auto;
+    border-radius: 18px;
+    text-align: center;
+}
+.manual-dialog.manual-confirm header { padding: 20px 16px 16px; }
+.manual-confirm h2 { font-size: 1.0625rem; }
+.manual-confirm p { margin: 6px 0 0; }
+.manual-dialog.manual-confirm footer { padding: 0; border-top: 1px solid #e2e8f0; }
+.manual-confirm .time-pair { gap: 0; }
+.manual-confirm footer button {
+    background: white;
+    border-radius: 0;
+    font-size: 1rem;
+    outline-offset: -4px;
+}
+.manual-confirm footer .danger { color: #be123c; border-left: 1px solid #e2e8f0; }
+.manual-confirm footer button:hover { background: #f4f5fa; }
+.manual-confirm [role=alert] { margin: 0 0 14px; }
+.manual-confirm form { display: block; }
+.manual-confirm .manual-scroll { background: white; border: 0; padding: 0 var(--gutter); }
+@media (max-height: 500px) {
+    .manual-dialog header, .manual-dialog footer { padding-block: 8px; }
+    .manual-dialog p, .manual-total { margin-block: 0; }
+    .manual-scroll { padding-block: 12px; }
+}
+@media (max-width: 390px) {
+    .add-shift { font-size: .8rem; padding: 10px; }
+    .floating-nav .dock-item { padding-inline: 2px; font-size: .67rem; }
+    .manual-dialog { --gutter: 16px; }
+}
+@media (min-width: 480px) {
+    .manual-dialog { --field-gap: 20px; --gutter: 24px; }
+}
+@media (max-width: 350px) {
+    .manual-dialog { --gutter: 12px; }
+    .manual-dialog .date-control { padding-inline: 10px; gap: 8px; }
+}

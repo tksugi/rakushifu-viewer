@@ -68,6 +68,7 @@ export class SessionObject extends DurableObject {
         deadline: s.expires_at,
         scope: s.cache_scope,
         user_id: s.viewer.staff_id,
+        viewer: s.viewer,
       }
     );
   }
