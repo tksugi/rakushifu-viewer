@@ -93,9 +93,8 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         const dx = touch.clientX - start.x;
         const dy = touch.clientY - start.y;
         if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-        const index = tabs.findIndex(([key]) => key === page);
-        const next = tabs[index + (dx < 0 ? 1 : -1)]?.[0];
-        if (next && next !== 'account') changePage(next);
+        const next = moveMonth(month, dx < 0 ? 1 : -1);
+        if (validMonth(next)) setMonth(next);
       }}
     >
       {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
