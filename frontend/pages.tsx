@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { AppData, calendarDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, validSettings, duration } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
-import { LoadingIndicator } from './components/arc/LoadingIndicator';
 import type { CalendarData, Month, Person, PayData, Settings } from './types';
 
 interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
@@ -20,7 +19,7 @@ export function CalendarPage({ app, month, onMonthChange = () => {}, active, onD
       <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
     </section></div>
     <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
-      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{data ? `自分の勤務日：${shiftDays}日` : <LoadingIndicator compact label="自分の勤務日を確認中" />}</p></div>
+      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{data ? `自分の勤務日：${shiftDays}日` : null}</p></div>
       <div className="calendar-header-row">{'日月火水木金土'.split('').map((day, i) => <div key={day} className={`calendar-header${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{day}</div>)}</div>
       <Result state={query}>
         {data && <div className="calendar-grid">{Array.from({ length: first.getDay() + days }, (_, index) => {

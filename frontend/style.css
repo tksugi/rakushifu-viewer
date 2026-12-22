@@ -408,15 +408,6 @@ body {
     padding: 60px 0;
     gap: 12px;
 }
-.spinner-ring {
-    width: 32px;
-    height: 32px;
-    border: 3px solid var(--border);
-    border-top-color: var(--primary);
-    border-radius: 50%;
-    animation: spin .7s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
 .loading-text {
     font-size: .8rem;
     color: var(--text-muted);
@@ -1016,6 +1007,7 @@ body {
         margin: 0 auto;
     }
     .mobile-shift-summary {
+        min-height: 1lh;
         margin: 8px 0 0;
         color: var(--text-secondary);
         text-align: center;
@@ -1273,7 +1265,6 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 
 /* Loading feedback stays graphical and never shifts already displayed data. */
 .result-region { position: relative; }
-.result-refresh { position: absolute; top: -22px; right: 0; display: inline-flex; pointer-events: none; }
 
 .btn-login [role="status"] { color: inherit; }
 
