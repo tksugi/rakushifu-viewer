@@ -106,6 +106,7 @@ body {
 .month-switch-btn:focus-visible { outline: 3px solid var(--primary-light); outline-offset: 3px; }
 
 .page-shell {
+    touch-action: pan-y pinch-zoom;
     max-width: 960px;
     margin: 0 auto;
     padding: 24px 0 0;
