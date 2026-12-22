@@ -8,7 +8,14 @@ import { Icon } from './ui';
 import { publishSessionChange } from './session-events';
 import type { Month, Settings } from './types';
 
-type Page = 'calendar' | 'search' | 'pay' | 'account';
+const tabs = [
+  ['calendar', 'calendar3', 'カレンダー', 'カレンダーを表示'],
+  ['pay', 'cash-coin', '給与', '給与の概算を表示'],
+  ['search', 'people', 'スタッフ', 'スタッフを表示'],
+  ['account', 'person-circle', 'アカウント', 'アカウントを表示'],
+] as const;
+type Page = typeof tabs[number][0];
+
 export function App({ app, visible = true }: { app: AppData; visible?: boolean }) {
   const [month, setMonth] = useState<Month>(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() + 1 }; });
   const [page, setPage] = useState<Page>('calendar');
@@ -22,8 +29,9 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   const scroll = useRef<Record<Page, number>>({ calendar: 0, search: 0, pay: 0, account: 0 });
   const pendingScroll = useRef<number | null>(null);
   function select(next: Selection) { returnFocus.current = document.activeElement as HTMLElement; setSelection(next); }
-  function changePage(value: string) {
-    const next = value as Page;
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  function changePage(next: Page) {
+    swipe.current = null;
     if (next === page) return;
     scroll.current[page] = window.scrollY;
     pendingScroll.current = scroll.current[next];
@@ -68,7 +76,28 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         {!app.prefix && <button className="add-shift" onClick={() => setAdding(true)}>＋ シフト登録</button>}
       </div>
     </header>
-    <main className="page-shell">
+    <main className="page-shell"
+      onTouchStart={event => {
+        swipe.current = null;
+        if (!visible || adding || selection || page === 'account' || event.touches.length !== 1) return;
+        if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+        const touch = event.touches[0];
+        swipe.current = { x: touch.clientX, y: touch.clientY };
+      }}
+      onTouchCancel={() => { swipe.current = null; }}
+      onTouchEnd={event => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (!start || !visible || adding || selection || event.touches.length) return;
+        const touch = event.changedTouches[0];
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+        const index = tabs.findIndex(([key]) => key === page);
+        const next = tabs[index + (dx < 0 ? 1 : -1)]?.[0];
+        if (next && next !== 'account') changePage(next);
+      }}
+    >
       {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
       <div hidden={page !== 'calendar'}><CalendarPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
@@ -82,7 +111,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     </main>
     {adding && visible && <Manual app={app} date={initialDay} close={() => setAdding(false)} onSaved={iso => { setMonth(dateParts(iso)); changePage('calendar'); }} />}
     <nav className="floating-nav" aria-label="画面の切り替え">
-      {([['calendar', 'calendar3', 'カレンダー', 'カレンダーを表示'], ['search', 'people', 'スタッフ', 'スタッフを表示'], ['pay', 'cash-coin', '給与', '給与の概算を表示'], ['account', 'person-circle', 'アカウント', 'アカウントを表示']] as const).map(([value, icon, text, label]) => <button key={value} type="button" className={`dock-item dock-page${page === value ? ' is-active' : ''}`} aria-label={label} aria-current={page === value ? 'page' : undefined} title={label} onClick={() => changePage(value)}><Icon name={icon} /><span>{text}</span></button>)}
+      {tabs.map(([value, icon, text, label]) => <button key={value} type="button" className={`dock-item dock-page${page === value ? ' is-active' : ''}`} aria-label={label} aria-current={page === value ? 'page' : undefined} title={label} onClick={() => changePage(value)}><Icon name={icon} /><span>{text}</span></button>)}
     </nav>
     <Details app={app} initial={selection} visible={visible} onClose={() => setSelection(null)} returnFocus={returnFocus.current} />
   </>;
