@@ -1,4 +1,4 @@
-import { ShiftActions } from "./Manual";
+import { Manual, ShiftActions } from './Manual';
 import { WorkerCard } from './WorkerCard';
 import { useLayoutEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -19,6 +19,7 @@ export function Details({ app, initial, visible = true, onClose, returnFocus }: 
 
 function DetailContent({ app, initial, visible, onClose, returnFocus }: { app: AppData; initial: Selection; visible: boolean; onClose: () => void; returnFocus: HTMLElement | null }) {
   const [frames, setFrames] = useState<Frame[]>([{ selection: initial, top: 0, focus: null }]);
+  const [registration, setRegistration] = useState<{ date: string; worker?: DayData['workers'][number] } | null>(null);
   const frame = frames[frames.length - 1];
   const selection = frame.selection;
   const scroll = useRef<HTMLDivElement>(null);
@@ -56,7 +57,17 @@ function DetailContent({ app, initial, visible, onClose, returnFocus }: { app: A
         <div className="modal-header-custom"><div className="modal-heading">
           <Dialog.Title asChild><h5 className="modal-title" tabIndex={-1} ref={titleRef}>{title}</h5></Dialog.Title>
           <Dialog.Description asChild><div>{selection.kind === 'day' ? <div className="modal-date-sub">{date.slice(0, 4)}年 {'日月火水木金土'[dateObj.getDay()]}曜日</div> : <><div className="modal-date-sub">従業員ID: {staff.value?.employee_code || '—'}</div><div className="modal-date-sub">誕生日: {staff.value ? `${staff.value.birthday?.replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, '$1/$2/$3') || '未設定'} (${staff.value.age != null ? `${staff.value.age}歳` : '年齢未設定'})` : '—'}</div></>}</div></Dialog.Description>
-        </div></div>
+        </div>
+          {selection.kind === 'day' && !app.prefix && (
+            <button type="button" className="day-register" disabled={!day.value}
+              onClick={() => setRegistration({
+                date, worker: day.value?.workers.find(w => w.is_me && w.manual_version),
+              })}>
+              <span aria-hidden="true">＋</span> シフト登録
+            </button>
+          )}
+        </div>
+        {registration && <Manual app={app} {...registration} fixedDate close={() => setRegistration(null)} />}
         <div className="modal-body detail-scroll" ref={scroll}>
           {selection.kind === 'staff' && <MonthSwitcher value={selection.month} variant="staff" label="スタッフシフトの表示月" onChange={month => setFrames([...frames.slice(0, -1), { selection: { ...selection, month }, top: 0, focus: null }])} />}
           <Result state={query}>

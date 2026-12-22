@@ -69,7 +69,6 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
       </div>
     </header>
     <main className="page-shell">
-      {document.body.dataset.preview && <aside className="sample-notice">プレビュー · すべて架空のデータです</aside>}
       {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
       <div hidden={page !== 'calendar'}><CalendarPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
