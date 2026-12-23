@@ -39,7 +39,11 @@ npm run deploy -- --dry-run
 
 dev・main 向け PR と両ブランチへの push、手動実行で検証します。main への push または main での手動実行時だけ、テスト成功後に本番用ジョブが動きます。main へのマージも本番反映を伴います。リポジトリの Actions Secrets に `CLOUDFLARE_ACCOUNT_ID` と対象 Worker のデプロイ権限を持つ `CLOUDFLARE_API_TOKEN` を登録します。
 
-本番ジョブは再ビルドした成果物を統合テストと dry-run で確認し、`npm run deploy`（`cf deploy --prebuilt`）で公開します。Worker 名、互換日、SQLite の SessionObject と LoginLimitObject は `cloudflare.config.ts` にあります。既存の保存領域を維持するためクラス名を変更しないでください。初回リリース前に既存の namespace が引き継がれることを確認してください。公開後の問題は前のリリースを revert して同じ経路で再デプロイします。保存済みデータはコードと一緒には戻りません。
+テストジョブでは wasm-bindgen CLI と Cargo のキャッシュを分けています。どちらも OS・CPU・Rust の版で区別し、CLI はその版、Cargo はターゲットと Cargo.toml・Cargo.lock の内容もキーに含めます。CLI は復元後も版を確認します。キャッシュの有無にかかわらず、全検証を実行します。
+
+本番反映時のみ、統合テストと dry-run を通過した `.cloudflare/output/v1/` を Artifact として1日間保存します。本番ジョブは同じ実行のテストジョブが返した ID で配布物を復元し、ダイジェストが一致しない場合は停止します。保存期限後に再デプロイが必要な場合は、対象の main コミットを確認し、承認を得てテストから再実行します。
+
+本番ジョブは復元した配布物を再ビルドせず、`npm run deploy`（`cf deploy --prebuilt`）で公開します。Worker 名、互換日、SQLite の SessionObject と LoginLimitObject は `cloudflare.config.ts` にあります。既存の保存領域を維持するためクラス名を変更しないでください。初回リリース前に既存の namespace が引き継がれることを確認してください。公開後の問題は前のリリースを revert して同じ経路で再デプロイします。保存済みデータはコードと一緒には戻りません。
 
 ## トラブル対応
 

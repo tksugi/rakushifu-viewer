@@ -19,6 +19,12 @@ jobs:
     name: ローカルテスト
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      RUST_VERSION: '1.100.1'
+      BINDGEN_VERSION: '0.2.114'
+      CARGO_INCREMENTAL: '0'
+    outputs:
+      worker-id: ${{ steps.worker.outputs.artifact-id }}
     steps:
       - name: ソースを取得
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,9 +39,31 @@ jobs:
 
       - name: Rust と Wasm を準備
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-          rustup default 1.100.1
-          cargo install wasm-bindgen-cli --locked --version 0.2.114
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+
+      - name: wasm-bindgen CLI を復元
+        id: bindgen
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: bindgen-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.BINDGEN_VERSION }}
+      - if: steps.bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --locked --version "$BINDGEN_VERSION"
+      - run: test "$(wasm-bindgen --version)" = "wasm-bindgen $BINDGEN_VERSION"
+
+      - name: Cargo の依存とビルド結果を再利用
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+            target/wasm32-unknown-unknown/release
+            target/release
+          key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-wasm32-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
+
       - run: npm ci
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -44,6 +72,17 @@ jobs:
       - run: npm run build
       - run: npm run test:worker
       - run: npm run deploy -- --dry-run
+
+      - name: 検証済みの配布物を保存
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        id: worker
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-${{ github.run_attempt }}
+          path: .cloudflare/output/v1/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   deploy:
     name: Cloudflareへデプロイ
@@ -73,15 +112,18 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - name: Rust と Wasm を準備
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
-          rustup default 1.100.1
-          cargo install wasm-bindgen-cli --locked --version 0.2.114
       - run: npm ci
-      - run: npm run build
-      - run: npm run test:worker
-      - run: npm run deploy -- --dry-run
+      - name: 配布物の ID を確認
+        env:
+          WORKER_ID: ${{ needs.test.outputs.worker-id }}
+        run: '[[ "$WORKER_ID" =~ ^[0-9]+$ ]]'
+      - name: 同じ実行で検証した配布物を復元
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.test.outputs.worker-id }}
+          merge-multiple: true
+          path: .cloudflare/output/v1/
+          digest-mismatch: error
       - name: Workersをデプロイ
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
