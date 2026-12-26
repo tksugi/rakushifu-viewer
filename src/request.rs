@@ -31,7 +31,10 @@ fn normalize(endpoint: &str, p: &V) -> Result<V, &'static str> {
         "year and month parameters are required"
     })?;
     let mut q = json!({"year":date.year(),"month":date.month(),"op":endpoint});
-    if pay {
+    if pay && p["saved"] == true {
+        // The Worker fills in rates from the authenticated account after validation.
+        q["op"] = json!("pay");
+    } else if pay {
         money(&p["hourly_wage"], 100000).ok_or(invalid_pay)?;
         money(&p["night_bonus_percent"], 500).ok_or(invalid_pay)?;
         q["op"] = json!("pay");

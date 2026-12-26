@@ -10,6 +10,7 @@ export default defineConfig({
     exports: {
       SessionObject: exports.durableObject({ storage: 'sqlite' }),
       ManualShiftObject: exports.durableObject({ storage: "sqlite" }),
+      WageObject: exports.durableObject({ storage: 'sqlite' }),
       LoginLimitObject: exports.durableObject({ storage: 'sqlite' }),
     },
   },

@@ -237,21 +237,43 @@ impl Month {
             }
             "pay" => {
                 let (mut duration, mut work, mut night, mut count) = (0, 0, 0, 0);
+                let wage = money(&q["hourly_wage"], 100000)?;
+                let bonus = money(&q["night_bonus_percent"], 500)?;
+                let holiday = &q["rate"]["holiday"];
+                let extra = if holiday.is_null() {
+                    Decimal::ZERO
+                } else {
+                    money(&holiday["amount"], 100000)?
+                };
+                let mut holiday_work = 0;
+                let mut total = Decimal::ZERO;
                 for s in shifts.iter().filter(|s| s.id == me) {
                     count += 1;
                     let (d, w, n) = s.totals();
                     duration += d;
                     work += w;
                     night += n;
+                    // Both tests refer to the shift date, including after midnight.
+                    let is_holiday = holiday["days"].as_array().is_some_and(|days| {
+                        days.contains(&json!(s.day.weekday().num_days_from_monday()))
+                    }) || q["holidays"]
+                        .as_array()
+                        .is_some_and(|days| days.contains(&json!(s.day.day())));
+                    let hourly = if is_holiday {
+                        holiday_work += w;
+                        wage + extra
+                    } else {
+                        wage
+                    };
+                    total += hourly * (Decimal::from(w * 100) + bonus * Decimal::from(n));
                 }
-                let wage = money(&q["hourly_wage"], 100000)?;
-                let bonus = money(&q["night_bonus_percent"], 500)?;
-                let yen = (wage * (Decimal::from(work * 100) + bonus * Decimal::from(night))
-                    / Decimal::from(6000))
-                .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
-                Some(
-                    json!({"user_id":me,"shift_count":count,"scheduled_minutes":duration,"break_minutes":duration-work,"worked_minutes":work,"night_minutes":night,"estimated_yen":i64::try_from(yen).ok()?}),
-                )
+                let yen = (total / Decimal::from(6000))
+                    .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+                Some(json!({
+                    "user_id":me, "shift_count":count, "scheduled_minutes":duration,
+                    "break_minutes":duration-work, "worked_minutes":work, "night_minutes":night,
+                    "holiday_minutes":holiday_work, "rate":q["rate"], "estimated_yen":i64::try_from(yen).ok()?
+                }))
             }
             _ => None,
         }
