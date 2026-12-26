@@ -430,3 +430,51 @@ test('private daily overrides survive logout, replace payroll, and delete safely
   assert.equal(await write('DELETE', {date, version:updated.manual_version}), 200);
   assert.equal((await (await get(day, cookie)).json()).workers[0].time, '22:00 - 2:00');
 });
+
+test('wages persist by account, reject stale writes and select the latest month', async () => {
+  const path = '/api/pay/settings';
+  let cookie = pair(await signIn('rates-a'));
+  const scope = async cookie => (await (await get(session, cookie)).json()).scope;
+  const read = async cookie => get(path, cookie, undefined, { 'X-App-Scope': await scope(cookie) });
+  const token = await scope(cookie);
+  const write = async (rates, version = null, key = token) => {
+    const response = await mf.dispatchFetch('https://example.test' + path, {
+      method: 'PUT', headers: { cookie, 'content-type': 'application/json', 'X-App-Scope': key },
+      body: JSON.stringify({ version, rates }),
+    });
+    await response.text();
+    return response.status;
+  };
+  const base = { start: null, wage: 1000, bonus: 25, holiday: null };
+  const raise = { start: '2031-01-01', wage: 1200, bonus: 25, holiday: { amount: 100, days: [], public: true } };
+  assert.equal((await get(path)).status, 401);
+  assert.equal((await get(path, cookie)).status, 403);
+  assert.equal(await write([base], null, 'invalid'), 403);
+  for (const rates of [[], [raise], [base, raise, raise], [base, {...raise, start:'2031-01-02'}],
+    [base, {...raise, start:'2031-13-01'}], [{...base, wage: -1}], [{...base, wage:100001}],
+    [{...base, bonus:501}], [{...base, holiday:{amount:100,days:[],public:false}}],
+    [{...base, holiday:{amount:100,days:[7],public:true}}]]) {
+    assert.equal(await write(rates), 400);
+  }
+  assert.equal(await write([base, raise, {...base, start:'2031-03-01', wage:1500}]), 200);
+  assert.equal(await write([base]), 409);
+  const estimate = async (year, month) => (await (await get('/api/pay/estimate', cookie, {
+    year, month, saved:true, rates:[base],
+  })).json());
+  assert.equal((await estimate(2030,12)).estimated_yen, 5000);
+  const january = await estimate(2031,1);
+  assert.equal(january.holiday_minutes, 240);
+  assert.equal(january.estimated_yen, 6500);
+  assert.equal((await estimate(2031,2)).estimated_yen, 6000);
+  assert.equal((await estimate(2031,3)).estimated_yen, 7500);
+  const state = await read(cookie);
+  assert.equal(state.headers.get('cache-control'), 'no-store');
+  assert.equal(await write([base], (await state.json()).version), 200);
+  assert.equal((await estimate(2031,1)).estimated_yen, 5000);
+  await get('/logout', cookie, {});
+  await restart();
+  cookie = pair(await signIn('rates-a'));
+  assert.deepEqual((await (await read(cookie)).json()).rates, [base]);
+  const other = pair(await signIn('rates-b'));
+  assert.deepEqual((await (await read(other)).json()).rates, []);
+});

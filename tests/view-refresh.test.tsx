@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { AppData, calendarDescriptor, payDescriptor, searchDescriptor, staffDescriptor, defaultSettings, loadSettings, moveMonth, validSettings, validDate } from '../frontend/data';
+import { AppData, calendarDescriptor, payDescriptor, searchDescriptor, staffDescriptor, defaultSettings, moveMonth, validDate } from '../frontend/data';
 import { useView } from '../frontend/hooks';
 import { PayPage, SearchPage } from '../frontend/pages';
 import { SessionGate } from '../frontend/SessionGate';
@@ -150,14 +150,15 @@ describe('React refresh and cache integration', () => {
     await advance(60000); expect(f.count('/api/calendar')).toBe(4);
     await advance(60010); expect(f.count('/api/calendar')).toBe(5);
   });
-  it('recovers from initial session failure and restores settings before pay is requested', async () => {
+  it('recovers from initial session failure and removes legacy settings without importing them', async () => {
     const f = fixture(503);
     localStorage.setItem('pay-settings-1', JSON.stringify({ hourly_wage: '1300', night_bonus_percent: '30' }));
     render(<SessionGate app={f.app} />, { wrapper: f.wrapper }); await advance();
     expect(screen.getByRole('alert').textContent).toContain('認証状態'); expect(f.count('/api/pay/estimate')).toBe(0);
     f.state.sessionStatus = 200; await advance(31000); await advance(1000);
     const request = f.requests.find(r => r.url.endsWith('/api/pay/estimate'));
-    expect(JSON.parse(String(request?.options?.body))).toMatchObject({ hourly_wage: '1300', night_bonus_percent: '30' });
+    expect(JSON.parse(String(request?.options?.body))).toEqual({ ...month, saved: true });
+    expect(localStorage.getItem('pay-settings-1')).toBeNull();
   });
   it('401 clears private queries, aborts initialization, and never retries', async () => {
     const f = fixture(401);
@@ -171,7 +172,7 @@ describe('React refresh and cache integration', () => {
     const options = f.app.options(payDescriptor(month, defaultSettings));
     await f.app.client.fetchQuery(options); await f.app.client.fetchQuery(options);
     expect(f.count('/api/pay/estimate')).toBe(1);
-    await f.app.client.fetchQuery(f.app.options(payDescriptor(month, { ...defaultSettings, hourly_wage: '1500' })));
+    await f.app.client.fetchQuery(f.app.options(payDescriptor(month, { ...defaultSettings, version: 'new' })));
     expect(f.count('/api/pay/estimate')).toBe(2);
   });
   it('prefetch deduplicates and makes the first tab visit synchronous', async () => {
@@ -325,21 +326,89 @@ describe('session and input boundaries', () => {
     expect(document.body.classList.contains('session-checking')).toBe(false);
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
-  it('rejects invalid settings and keeps sample storage separate', async () => {
-    expect(validSettings({ hourly_wage: '-1', night_bonus_percent: '25' })).toBe(false);
-    expect(validSettings({ hourly_wage: '1200', night_bonus_percent: '' })).toBe(false);
-    expect(validSettings({ hourly_wage: 'Infinity', night_bonus_percent: '25' })).toBe(false);
-    expect(validSettings({ hourly_wage: '100000', night_bonus_percent: '500' })).toBe(true);
+  it('keeps sample wages in memory and defaults to the actual month even after navigation', async () => {
     const f = fixture(200, '/sample'); await f.app.ensureSession();
-    expect(f.app.settingsKey()).toBe('sample-pay-settings-1');
-    expect(loadSettings({ getItem: () => '{broken' }, 'x')).toEqual(defaultSettings);
+    render(<App app={f.app} />, { wrapper: f.wrapper });
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('給与の概算を表示');
+    await advance();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(screen.getByText('時給未設定')).toBeTruthy();
+    click('次月');
+    click('アカウントを表示');
+    click('＋ 基本給を設定');
+    const wage = screen.getByLabelText('時給') as HTMLInputElement;
+    for (const value of ['-1','100001','']) {
+      fireEvent.change(wage, {target:{value}});
+      expect(wage.checkValidity()).toBe(false);
+    }
+    fireEvent.change(wage, {target:{value:'1200'}});
+    expect(screen.queryByLabelText('休日手当')).toBeNull();
+    fireEvent.click(screen.getByRole('switch'));
+    expect((screen.getByText('追加する') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('休日手当'), { target: { value: '100' } });
+    click('土');
+    click('追加する');
+    click('＋ 時給を追加');
+    expect((screen.getByLabelText('時給') as HTMLInputElement).value).toEqual('1200');
+    click('期間 2026年11月1日以降のシフト');
+    fireEvent.keyDown(screen.getByLabelText('適用開始月'), { key: 'ArrowDown' });
+    click('完了');
+    click('追加する');
+    expect(screen.getByText('〜2026年11月30日')).toBeTruthy();
+    click('保存する');
+    click('給与の概算を表示');
+    await advance();
+    const req = f.requests.filter(r => r.url.endsWith('/api/pay/estimate')).at(-1);
+    expect(JSON.parse(String(req?.options?.body)).rates[1]).toEqual({
+      start:'2026-12-01', wage:1200, bonus:25, holiday:{amount:100, days:[5], public:false},
+    });
+    expect(f.count('/api/pay/settings')).toBe(0);
+    expect(localStorage.getItem('sample-pay-settings-1')).toBeNull();
   });
-  it('does not request a pay estimate for an invalid input or show an old amount', async () => {
+  it('saves account changes explicitly, keeping existing settings until the write succeeds', async () => {
     const f = fixture(); await f.app.ensureSession();
-    const view = render(<PayPage app={f.app} month={month} active settings={{ hourly_wage: '1300', night_bonus_percent: '25' }} setSettings={() => {}} />, { wrapper: f.wrapper });
-    await advance(); expect(screen.getByText('1,300円')).toBeTruthy();
-    view.rerender(<PayPage app={f.app} month={month} active settings={{ hourly_wage: '-1', night_bonus_percent: '25' }} setSettings={() => {}} />);
-    await advance(300); expect(screen.queryByText('1,300円')).toBeNull(); expect(f.count('/api/pay/estimate')).toBe(1);
+    const base = { start: null, wage: 1200, bonus: 25, holiday: null };
+    const initial = { version: 'original', rates: [base] };
+    const respond = (value: object) => f.fetcher.mockResolvedValueOnce(Response.json(value));
+    render(<App app={f.app} />, { wrapper:f.wrapper });
+    await advance();
+    respond(initial);
+    fireEvent.click(screen.getByRole('button', { name: 'アカウントを表示' }));
+    await advance();
+    fireEvent.click(screen.getByText('基本給'));
+    fireEvent.change(screen.getByLabelText('時給'), { target: { value: '1450' } });
+    fireEvent.click(screen.getByText('変更する'));
+    const button = screen.getByText('保存する') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    f.fetcher.mockResolvedValueOnce(Response.json({error:'別の画面で変更されました'}, {status:409}));
+    fireEvent.click(button);
+    await advance();
+    expect(screen.getByRole('alert').textContent).toContain('別の画面');
+    expect(button.disabled).toBe(false);
+    const rates = [{...base, wage:1450}];
+    respond({version:'updated',rates});
+    fireEvent.click(button);
+    await advance();
+    expect(screen.getByText('保存しました。')).toBeTruthy();
+    expect(f.fetcher).toHaveBeenLastCalledWith('/api/pay/settings', expect.objectContaining({
+      method:'PUT', headers:expect.objectContaining({'X-App-Scope':f.state.scope}),
+      body:JSON.stringify({version:'original',rates}),
+    }));
+  });
+  it('shows only the calculated rate and hides old amounts when settings change', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    const rate = { start:null, wage:1200, bonus:25, holiday:null };
+    f.fetcher.mockResolvedValueOnce(Response.json({ ...pay, rate }, { headers: { 'X-App-Scope': f.state.scope, 'X-Shift-Revision': 'r1', 'X-Shift-Remaining-Seconds': '120', 'X-Shift-Fetched-At': String(f.state.fetched) } }));
+    const view = render(<PayPage app={f.app} month={month} active settings={defaultSettings} />, { wrapper:f.wrapper });
+    await advance();
+    expect(screen.getByText('1,300円')).toBeTruthy();
+    expect(screen.getByText('1,200円')).toBeTruthy();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    view.rerender(<PayPage app={f.app} month={month} active settings={{version:'new',rates:[]}} />);
+    expect(screen.queryByText('1,300円')).toBeNull();
+    await advance();
+    expect(screen.getByText('時給未設定')).toBeTruthy();
   });
   it('does not show a previous staff search while input is being debounced', async () => {
     const f = fixture(); await f.app.ensureSession();

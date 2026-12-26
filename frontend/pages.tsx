@@ -1,5 +1,4 @@
-import { useEffect } from 'react';
-import { AppData, calendarDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, validSettings, duration } from './data';
+import { AppData, calendarDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, duration } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
 import type { CalendarData, Month, Person, PayData, Settings } from './types';
@@ -50,23 +49,28 @@ export function SearchPage({ app, month, onMonthChange = () => {}, active, searc
   </section>;
 }
 
-export function PayPage({ app, month, onMonthChange = () => {}, active, settings, setSettings }: MonthProps & { app: AppData; active: boolean; settings: Settings; setSettings: (settings: Settings) => void }) {
-  const debounced = useDebounced(settings);
-  const valid = validSettings(settings);
-  const current = settings.hourly_wage === debounced.hourly_wage && settings.night_bonus_percent === debounced.night_bonus_percent;
-  const query = useView<PayData>(app, payDescriptor(month, debounced), active && valid && current);
-  useEffect(() => { if (!app.info || !valid) return; try { localStorage.setItem(app.settingsKey(), JSON.stringify(settings)); } catch { /* Storage is optional. */ } }, [app, settings, valid]);
-  const data = current && valid ? query.value : undefined;
+export function PayPage({ app, month, onMonthChange = () => {}, active, settings }: MonthProps & { app: AppData; active: boolean; settings: Settings }) {
+  const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active);
+  const data = query.value;
+  const rate = data?.rate;
+  const yen = (amount: number) => amount.toLocaleString('ja-JP') + '円';
   return <section className="pay-page" aria-label="勤務時間と給与の概算">
     <div className="mobile-calendar-overview page-month-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="給与の対象月" /></div>
-    <div className="pay-page-content"><div className="pay-fields">
-      <label className="field-label" htmlFor="hourlyWage">時給（円）<input className="form-control pay-input" id="hourlyWage" type="number" min={0} max={100000} step="1" inputMode="decimal" placeholder="時給を入力" value={settings.hourly_wage} onChange={e => setSettings({ ...settings, hourly_wage: e.target.value })} /></label>
-      <label className="field-label" htmlFor="nightBonus">深夜割増率（%）<input className="form-control pay-input" id="nightBonus" type="number" min={0} max={500} step="1" inputMode="decimal" value={settings.night_bonus_percent} onChange={e => setSettings({ ...settings, night_bonus_percent: e.target.value })} /></label>
+    <div className="pay-page-content">
+      <Result state={query} label="計算中…">{data && <div aria-live="polite">
+        <div className="pay-total"><span>給与の概算</span><strong>{rate ? yen(data.estimated_yen) : '時給未設定'}</strong></div>
+        {!rate && <p className="pay-note">アカウントから時給を設定してください。</p>}
+        {[['シフト', data.shift_count + '件'], ['予定時間', duration(data.scheduled_minutes)], ['休憩', duration(data.break_minutes)],
+          ['実働時間', duration(data.worked_minutes)], ['深夜時間', duration(data.night_minutes)]].map(([label, value]) =>
+          <div className="pay-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
+        {rate?.holiday && <div className="pay-row"><span>休日勤務</span><strong>{duration(data.holiday_minutes)}</strong></div>}
+        {rate && <>
+          <div className="pay-row"><span>通常時給</span><strong>{yen(rate.wage)}</strong></div>
+          {rate.holiday && <div className="pay-row"><span>休日時給</span><strong>{yen(rate.wage + rate.holiday.amount)}</strong></div>}
+          <div className="pay-row"><span>深夜割増率</span><strong>{rate.bonus}%</strong></div>
+        </>}
+      </div>}</Result>
+      <p className="pay-note">{app.prefix ? '架空のシフトと休憩時刻' : 'シフトと休憩時刻'}から計算した概算です。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
     </div>
-    {!valid ? <p role="alert" className="field-error">時給は0〜100,000円、深夜割増率は0〜500%で入力してください</p> : !current ? <Loading label="計算中" /> : <Result state={query} label="計算中…">{data && <div aria-live="polite">
-      <div className="pay-total"><span>給与の概算</span><strong>{settings.hourly_wage === '' ? '時給を入力してください' : `${data.estimated_yen.toLocaleString('ja-JP')}円`}</strong></div>
-      {[['シフト', `${data.shift_count}件`], ['予定時間', duration(data.scheduled_minutes)], ['休憩', duration(data.break_minutes)], ['実働時間', duration(data.worked_minutes)], ['深夜時間', duration(data.night_minutes)]].map(([label, value]) => <div className="pay-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-    </div>}</Result>}
-    <p className="pay-note">{app.prefix ? '架空のシフトと休憩時刻' : 'らくしふのシフトと休憩時刻'}から計算した概算です。深夜帯は22:00〜翌5:00。残業・休日割増、交通費、税金は含みません。時給と割増率はこのブラウザに保存します。</p></div>
   </section>;
 }
