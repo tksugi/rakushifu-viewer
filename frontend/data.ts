@@ -24,20 +24,16 @@ export const calendarDescriptor = (m: Month): Descriptor => ({ key: `calendar:${
 export const searchDescriptor = (m: Month, q: string): Descriptor => ({ key: `search:${monthKey(m)}:${q}`, month: monthKey(m), url: `/api/staff?year=${m.year}&month=${m.month}&q=${encodeURIComponent(q)}` });
 export const staffDescriptor = (m: Month, id: number): Descriptor => ({ key: `staff:${monthKey(m)}:${id}`, month: monthKey(m), url: `/api/staff/${id}?year=${m.year}&month=${m.month}` });
 export const dayDescriptor = (date: string): Descriptor => ({ key: `day:${date}`, month: monthKey(dateParts(date)), url: `/api/shifts?date=${date}` });
-export const payDescriptor = (m: Month, settings: Settings): Descriptor => ({ key: `pay:${monthKey(m)}:${settings.hourly_wage}:${settings.night_bonus_percent}`, month: monthKey(m), url: '/api/pay/estimate', options: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...m, ...settings, hourly_wage: settings.hourly_wage || '0' }) } });
-export const defaultSettings: Settings = { hourly_wage: '', night_bonus_percent: '25' };
-export function validSettings(s: Settings) {
-  return [s.hourly_wage || '0', s.night_bonus_percent].every(v => v.trim() !== '' && Number.isFinite(Number(v))) && Number(s.hourly_wage) >= 0 && Number(s.hourly_wage) <= 100000 && Number(s.night_bonus_percent) >= 0 && Number(s.night_bonus_percent) <= 500;
-}
-export function loadSettings(storage: Pick<Storage, 'getItem'>, key: string): Settings {
-  try {
-    const value = JSON.parse(storage.getItem(key) || 'null');
-    if (value && typeof value === 'object') {
-      const s = { hourly_wage: String(value.hourly_wage ?? ''), night_bonus_percent: String(value.night_bonus_percent ?? '25') };
-      if (validSettings(s)) return s;
-    }
-  } catch { /* Storage is optional. */ }
-  return { ...defaultSettings };
+export const defaultSettings: Settings = { version: null, rates: [] };
+export function payDescriptor(m: Month, settings: Settings, sample = false): Descriptor {
+  return {
+    key: `pay:${monthKey(m)}:${settings.version ?? 'initial'}`,
+    month: monthKey(m), url: '/api/pay/estimate',
+    options: {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...m, saved: true, rates: sample ? settings.rates : undefined }),
+    },
+  };
 }
 
 /** The existing, regression-tested cache owns scope, revision, freshness and LRU limits.
@@ -132,7 +128,20 @@ export class AppData {
     if (remaining <= 0) { this.end(); return; }
     this.expiryTimer = setTimeout(() => this.scheduleExpiry(), Math.min(2147483647, remaining));
   }
-  settingsKey() { return `${this.prefix ? 'sample-' : ''}pay-settings-${this.info!.user_id}`; }
+  async wages(settings?: Settings): Promise<Settings> {
+    const scope = this.info?.scope;
+    if (!scope || this.prefix) throw new ApiError('ログインが必要です');
+    const response = await this.request('/api/pay/settings', {
+      method: settings ? 'PUT' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'X-App-Scope': scope },
+      body: settings ? JSON.stringify(settings) : undefined,
+    });
+    if (this.ended || scope !== this.info?.scope) throw new ApiError('Session ended');
+    if (response.status === 413) throw new ApiError('時給設定のデータ量が上限を超えています');
+    const result = await response.json();
+    if (!response.ok || !Array.isArray(result.rates)) throw new ApiError(result.error || '時給設定を取得できませんでした', response.status);
+    return result;
+  }
   end(redirect = true) {
     if (this.ended) return;
     this.ended = true;

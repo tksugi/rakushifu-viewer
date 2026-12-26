@@ -16,7 +16,7 @@ docker compose up --build
 - [通常ログイン](http://localhost:5173/login) は実サービスに認証情報を送ります。テストでは使わないでください。
 - ソースを変更したら同じコマンドで再ビルドします。終了は `docker compose down` です。
 
-コンテナでは `cf dev` を起動します。公開ポートはホストのループバックだけに限定し、Vite プラグインで状態の永続化を無効化します。コンテナ停止後にブラウザに残った Cookie は再利用できません。ブラウザに保存した給与設定は残ります。
+コンテナでは `cf dev` を起動します。公開ポートはホストのループバックだけに限定し、Vite プラグインで状態の永続化を無効化します。コンテナ停止後にブラウザに残った Cookie は再利用できません。ローカルの時給設定はログアウト後も利用できますが、開発サーバーを停止すると消えます。
 
 ## テスト
 
@@ -43,7 +43,7 @@ dev・main 向け PR と両ブランチへの push、手動実行で検証しま
 
 本番反映時のみ、統合テストと dry-run を通過した `.cloudflare/output/v1/` を Artifact として1日間保存します。本番ジョブは同じ実行のテストジョブが返した ID で配布物を復元し、ダイジェストが一致しない場合は停止します。保存期限後に再デプロイが必要な場合は、対象の main コミットを確認し、承認を得てテストから再実行します。
 
-本番ジョブは復元した配布物を再ビルドせず、`npm run deploy`（`cf deploy --prebuilt`）で公開します。Worker 名、互換日、SQLite の SessionObject と LoginLimitObject は `cloudflare.config.ts` にあります。既存の保存領域を維持するためクラス名を変更しないでください。初回リリース前に既存の namespace が引き継がれることを確認してください。公開後の問題は前のリリースを revert して同じ経路で再デプロイします。保存済みデータはコードと一緒には戻りません。
+本番ジョブは復元した配布物を再ビルドせず、`npm run deploy`（`cf deploy --prebuilt`）で公開します。Worker 名、互換日、SQLite の SessionObject、LoginLimitObject、ManualShiftObject、WageObject は `cloudflare.config.ts` にあります。既存の保存領域を維持するためクラス名を変更しないでください。初回リリース前に既存の namespace が引き継がれることを確認してください。時給設定用の WageObject は新規の SQLite Durable Object です。別途 D1 の作成や旧ブラウザ設定の移行は不要です。公開後の問題は前のリリースを revert して同じ経路で再デプロイします。保存済みデータはコードと一緒には戻りません。
 
 ## トラブル対応
 

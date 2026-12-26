@@ -912,13 +912,6 @@ body {
 .search-person:hover { border-color: var(--primary-light); background: var(--primary-50); }
 .search-person small { display: block; color: var(--text-muted); margin-top: 2px; }
 .search-person i { color: var(--text-muted); }
-.pay-fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    margin: 8px 0 18px;
-}
-.pay-fields .form-control { margin-top: 6px; }
 .pay-total {
     padding: 15px 16px;
     background: var(--primary-50);
@@ -939,6 +932,11 @@ body {
     border-bottom: 1px solid var(--border-light);
     font-size: .84rem;
 }
+.pay-set-wage {
+    width: 100%; min-height: 46px; margin: 4px 0 12px; border: 0; border-radius: var(--radius-md);
+    background: var(--primary-dark); color: white; font-weight: 700; cursor: pointer;
+}
+.pay-set-wage:hover { background: var(--primary); }
 .pay-note {
     margin: 16px 0 0;
     color: var(--text-muted);
@@ -960,7 +958,6 @@ body {
 }
 .search-page-content { min-height: 240px; }
 .search-page .search-results { max-height: none; overflow: visible; }
-.pay-page-content .pay-fields { margin-top: 0; }
 .pay-page-content .pay-total { padding: 20px; }
 .pay-page-content .pay-total strong { font-size: 1.4rem; }
 @media (max-width: 460px) {
@@ -972,7 +969,6 @@ body {
     .dock-item { min-height: 48px; font-size: .68rem; padding: 4px 2px; }
     .search-page-content, .pay-page-content { padding: 18px 20px 22px; }
     .pay-page-content .pay-total strong { font-size: 1.1rem; }
-    .pay-fields { grid-template-columns: 1fr; gap: 4px; }
 }
 
 @media (max-width: 340px) {
@@ -1049,7 +1045,6 @@ body {
     .search-page { padding-bottom: 100px; }
     .pay-page { padding-bottom: 80px; }
     .search-page-content, .pay-page-content { margin-top: 12px; padding: 16px 22px; }
-    .pay-page-content .pay-fields { margin-bottom: 10px; }
     .pay-page-content .pay-total { padding: 14px 16px; }
     .pay-page-content .pay-row { padding: 5px 4px; }
     .pay-page-content .pay-note { margin-top: 10px; }
@@ -1544,4 +1539,82 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 @media (max-width: 350px) {
     .manual-dialog { --gutter: 12px; }
     .manual-dialog .date-control { padding-inline: 10px; gap: 8px; }
+}
+
+/* Account wage history and period editor */
+.account-menu-item, .account-back {
+    display: flex; align-items: center; gap: 10px; color: var(--primary-dark);
+    background: transparent; border: 0; font-weight: 600; cursor: pointer;
+}
+.account-menu-item {
+    width: 100%; padding: 14px; margin-bottom: 24px; color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.account-menu-item:hover { background: var(--primary-50); }
+.account-menu-item .bi-cash-coin { color: var(--primary-dark); font-size: 1.2rem; }
+.account-menu-item .bi-chevron-right { margin-left: auto; color: var(--text-secondary); }
+.account-back { padding: 10px 0; margin-bottom: 10px; font-size: .9rem; }
+.account-back:hover { text-decoration: underline; }
+.wage-list { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.wage-list button, .wage-line, .wage-dialog .wage-period {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 56px;
+    background: var(--surface); border: 0; font-size: .9rem; color: var(--text-secondary);
+}
+.wage-list button { padding: 12px 14px; text-align: left; font-weight: 550; }
+.wage-list button + button, .wage-line + .wage-line, .wage-days { border-top: 1px solid var(--border); }
+.wage-list button:hover, .wage-dialog .wage-period:hover { background: var(--primary-50); }
+.wage-list small { display: block; font-size: inherit; }
+.wage-list strong, .wage-period strong { margin-left: auto; color: var(--text-primary); }
+.wage-list .wage-add { justify-content: center; color: var(--primary-dark); font-weight: 700; }
+.wage-settings p { font-size: .85rem; margin: 10px 0; color: var(--text-secondary); }
+.wage-settings [role=alert] { margin-top: 12px; color: #be123c; }
+.wage-settings [role=alert] button { background: none; border: 0; color: var(--primary-dark); }
+.wage-dialog footer button { width: 100%; min-height: 46px; font-size: 1rem; }
+.wage-dialog { height: min(672px, calc(100dvh - 24px)); }
+.wage-dialog header, .wage-picker header { display: flex; align-items: center; gap: 14px; }
+.wage-dialog header button { font-size: 1.4rem; padding: 0; width: 44px; }
+.wage-dialog header h2, .wage-picker h2 { font-size: 1.1rem; margin: 0; font-weight: 700; }
+.wage-dialog .wage-period { padding: 0 var(--field-gap); border-radius: 16px; margin-bottom: 16px; }
+.wage-dialog .manual-group + .manual-group { margin-top: 16px; }
+.wage-line input { margin-left: auto; }
+.wage-line input[type=number] {
+    min-width: 0; width: 43%; border: 1px solid var(--border); background: var(--surface-secondary);
+    border-radius: var(--radius-sm); color: var(--text-primary); text-align: right; font-size: 1rem; padding: 8px;
+}
+.wage-line [role=switch] {
+    appearance: none; width: 46px; height: 28px; padding: 3px; border-radius: 30px;
+    background: var(--text-muted); cursor: pointer;
+}
+.wage-line [role=switch]::before {
+    content: ''; display: block; width: 22px; height: 22px; background: white; border-radius: 50%;
+}
+.wage-line [role=switch]:checked, .wage-days button[aria-pressed=true] { background: var(--primary-dark); color: white; }
+.wage-line [role=switch]:checked::before { transform: translateX(18px); }
+.wage-days { padding: 14px 0; font-size: .9rem; color: var(--text-secondary); }
+.wage-days > div { display: flex; justify-content: space-between; gap: 4px; margin: 12px 0; }
+.wage-days button { padding: 0; flex: 0 1 42px; min-height: 0; aspect-ratio: 1; border-radius: 50%; }
+.wage-days label { display: flex; gap: 8px; align-items: center; }
+.wage-days input { width: 18px; height: 18px; accent-color: var(--primary-dark); }
+.wage-dialog .wage-delete { margin-top: 12px; color: #be123c; background: transparent; width: 100%; }
+.wage-dialog footer [role=alert] { margin: 0 0 10px; }
+.modal-backdrop.wage-dim { z-index: 1070; }
+.react-detail-dialog.wage-picker {
+    top: auto; bottom: 0; z-index: 1075; width: min(100%, 480px); padding: 0 12px env(safe-area-inset-bottom);
+    background: var(--surface); border-radius: 22px 22px 0 0; box-shadow: var(--shadow-lg);
+}
+.wage-picker header { padding: 8px; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.wage-picker button { background: none; border: 0; padding: 10px; font-weight: 700; color: var(--primary-dark); }
+.wage-wheel {
+    height: 220px; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none;
+    mask-image: linear-gradient(transparent, black 35% 65%, transparent);
+}
+.wage-wheel > div { position: relative; }
+.wage-wheel > div > div {
+    position: absolute; width: 100%; scroll-snap-align: center; cursor: pointer; text-align: center;
+    line-height: 44px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.wage-wheel .chosen { background: var(--primary-50); color: var(--primary-dark); border-radius: 10px; font-weight: 700; font-size: 1.05rem; }
+@media (max-width: 420px) {
+    .account-panel { padding: 16px; }
+    .wage-list button, .wage-dialog .wage-period { padding-inline: 10px; font-size: .82rem; gap: 4px; }
 }

@@ -125,3 +125,21 @@ fn jwt_is_scoped_revocable_and_bounded() {
     let short = auth::issue("fixture", "access", &id, 100, 101, "test").unwrap();
     assert!(!auth::verify(&short, "fixture", "access", 101, 101));
 }
+
+#[test]
+fn holiday_uses_shift_day_once_and_includes_allowance_in_night_rate() {
+    // Thursday Feb 29 is selected by both rules. Friday is not a holiday.
+    let month = Month {
+        shifts: vec![shift(1320, Some(120), vec![(1380, 1410)])],
+        ..Default::default()
+    };
+    let mut q = json!({"op":"pay","hourly_wage":1200,"night_bonus_percent":25,
+        "rate":{"holiday":{"amount":100,"days":[3]}},"holidays":[29]});
+    let pay = month.render(&q, 1, 7).unwrap();
+    assert_eq!(pay["holiday_minutes"], 210);
+    assert_eq!(pay["estimated_yen"], 5688);
+    q["holidays"] = json!([]);
+    assert_eq!(month.render(&q, 1, 7).unwrap()["estimated_yen"], 5688);
+    q["rate"]["holiday"]["days"] = json!([4]);
+    assert_eq!(month.render(&q, 1, 7).unwrap()["estimated_yen"], 5250);
+}

@@ -1,3 +1,5 @@
+import { wageStore, validRates, applyRate } from './wages.js';
+export { WageObject } from './wages.js';
 import { manualStore, validate } from './manual.js';
 export { ManualShiftObject } from './manual.js';
 import { execute, issue, subject, query, japan_month, verify } from './core.js';
@@ -212,6 +214,17 @@ async function route(request, env, objects) {
     return session ? redirect('/') : page(signIn, false);
   }
   if (method === 'GET' && path === '/sample') return page(index, true);
+  if (path === '/api/pay/settings') {
+    if (!['GET', 'PUT'].includes(method)) return invalid(405);
+    const session = await auth(request, objects, 'access');
+    if (!session) return unauthorized();
+    if (request.headers.get('X-App-Scope') !== session.scope) return error(403, '再ログインしてください');
+    const store = await wageStore(objects, session.viewer);
+    if (method === 'GET') return Response.json(await store.read());
+    if (!validRates(body?.rates)) return error(400, '時給設定を確認してください');
+    const saved = await store.save(body.version, body.rates);
+    return saved ? Response.json(saved) : error(409, '別の画面で変更されました。最新の設定を読み込んでください');
+  }
   if (path === '/api/manual') {
     if (!['PUT', 'DELETE'].includes(method)) return error(405, 'Method not allowed');
     const session = await auth(request, objects, 'access');
@@ -255,6 +268,8 @@ async function route(request, env, objects) {
     });
   const params = url.searchParams;
   if (pay && !body) return invalid();
+  // Preserve the original explicit-rate API for older clients.
+  const saved = pay && body.saved === true;
   const input = pay
     ? body
     : {
@@ -265,6 +280,15 @@ async function route(request, env, objects) {
       };
   const q = JSON.parse(query(endpoint, JSON.stringify(input)));
   if (q.error) return error(400, q.error);
+  if (saved) {
+    if (sample) {
+      if (!Array.isArray(body.rates) || (body.rates.length && !validRates(body.rates))) return invalid();
+      applyRate(q, body.rates);
+    } else {
+      const store = await wageStore(objects, session.viewer);
+      applyRate(q, (await store.read()).rates);
+    }
+  }
   const window = Math.floor(now() / 120) * 120;
   if (!sample) {
     const store = await manualStore(objects, session.viewer, q);
