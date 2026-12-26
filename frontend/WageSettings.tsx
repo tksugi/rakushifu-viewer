@@ -69,12 +69,31 @@ function MonthWheel({ start, select }: { start: string; select: (date: string) =
 interface EditorProps {
   rates: Rate[];
   index: number;
-  close: () => void;
-  update: (rates: Rate[]) => void;
+  close: (reload: boolean) => void;
+  update: (rates: Rate[]) => Promise<void>;
 }
 
 function RateEditor({ rates, index, close, update }: EditorProps) {
   const original = rates[index];
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [conflict, setConflict] = useState(false);
+  async function submit(next: Rate[]) {
+    if (saving || conflict) return;
+    setSaving(true);
+    setFailure('');
+    try {
+      await update(next);
+    } catch (e) {
+      setSaving(false);
+      if (e instanceof ApiError && e.status === 409) {
+        setConflict(true);
+        setFailure('別の画面で変更されました。閉じると最新の設定を読み込みます。');
+      } else {
+        setFailure(e instanceof ApiError ? e.message : '保存できませんでした。もう一度お試しください。');
+      }
+    }
+  }
   const [start, setStart] = useState(() => index === 0 ? null : original?.start ?? currentStart());
   const previous = original ?? rates.filter(r => !r.start || (start && r.start < start)).at(-1);
   const [wage, setWage] = useState(() => String(previous?.wage ?? ''));
@@ -107,20 +126,20 @@ function RateEditor({ rates, index, close, update }: EditorProps) {
       max={unit === '円' ? 100000 : 500} step="1" inputMode="numeric" value={value}
       onChange={e => set(e.target.value)} />{unit}</label>;
   }
-  return <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+  return <Dialog.Root open onOpenChange={open => { if (!open && !saving) close(conflict); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="manual-shade modal-backdrop show" />
       <Dialog.Content className="manual-dialog react-detail-dialog wage-dialog" aria-describedby={undefined}>
-        <header><Dialog.Close aria-label="閉じる">×</Dialog.Close>
+        <header><Dialog.Close disabled={saving} aria-label="閉じる">×</Dialog.Close>
           <Dialog.Title>{index === 0 ? '基本給の設定' : original ? '時給の編集' : '新しい時給の追加'}</Dialog.Title></header>
         <form onChange={() => setEdited(true)} onSubmit={e => {
           e.preventDefault();
           if (error) return;
           const holiday = enabled ? { amount: Number(amount), days, public: includePublic } : null;
           const rate = { start, wage: Number(wage), bonus: Number(bonus), holiday };
-          update([...others, rate].sort((a, b) => (a.start ?? '').localeCompare(b.start ?? '')));
+          void submit([...others, rate].sort((a, b) => (a.start ?? '').localeCompare(b.start ?? '')));
         }}>
-          <div className="manual-scroll">
+          <div className="manual-scroll" inert={saving || conflict}>
             {start && <Dialog.Root open={wheel} onOpenChange={setWheel}>
               <Dialog.Trigger type="button" className="wage-period">期間 <strong>{periodLabel(start)}</strong></Dialog.Trigger>
               {wheel && <MonthWheel start={start} select={changeMonth} />}
@@ -144,11 +163,11 @@ function RateEditor({ rates, index, close, update }: EditorProps) {
               </>}
             </div>
             {original && index > 0 && <button type="button" className="wage-delete" onClick={() => {
-              if (window.confirm('この期間の時給を削除しますか？ 保存後は直前の設定が適用されます。')) update(others);
+              if (window.confirm('この期間の時給を削除しますか？ 削除すると直前の設定が適用されます。')) void submit(others);
             }}>この期間を削除</button>}
           </div>
-          <footer>{error && <div role="alert">{error}</div>}
-            <button type="submit" className="primary" disabled={!!error}>{original ? '変更する' : '追加する'}</button>
+          <footer>{(failure || error) && <div role="alert">{failure || error}</div>}
+            <button type="submit" className="primary" disabled={saving || conflict || !!error}>{saving ? '保存中…' : original ? '変更する' : '追加する'}</button>
           </footer>
         </form>
       </Dialog.Content>
@@ -160,15 +179,14 @@ export function WageSettings({ app, active, settings, onSaved }: {
   app: AppData; active: boolean; settings: Settings; onSaved: (settings: Settings) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
-  const [draft, setDraft] = useState<Rate[] | null>(null);
   const [editing, edit] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!active || app.prefix || draft) return;
+    if (!active) return;
     setSaved(false);
+    if (app.prefix) return;
     let ignore = false;
     setLoaded(false);
     setError('');
@@ -178,45 +196,39 @@ export function WageSettings({ app, active, settings, onSaved }: {
     return () => { ignore = true; };
   }, [active, app, attempt, onSaved]);
   const current = app.prefix || loaded ? settings : null;
-  const rates = draft ?? current?.rates ?? [];
-  async function save() {
-    if (!draft || !current || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const next = app.prefix ? { rates: draft, version: crypto.randomUUID() }
-        : await app.wages({ version: current.version, rates: draft });
-      if (app.ended) return;
-      onSaved(next);
-      setDraft(null);
-      setSaved(true);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : '保存できませんでした。もう一度お試しください。');
-    } finally { setBusy(false); }
+  const rates = current?.rates ?? [];
+  async function save(nextRates: Rate[]) {
+    const next = app.prefix ? { rates: nextRates, version: crypto.randomUUID() }
+      : await app.wages({ version: settings.version, rates: nextRates });
+    if (app.ended) return;
+    onSaved(next);
+    edit(null);
+    setSaved(true);
+  }
+  function openEditor(index: number) {
+    setSaved(false);
+    edit(index);
   }
   return <section className="wage-settings">
-    <h2>時給設定</h2>
+    <h1>時給設定</h1>
     {current ? <>
       <div className="wage-list">
-        {rates.map((rate, i) => <button key={rate.start ?? 'base'} disabled={busy} onClick={() => edit(i)}>
+        {rates.map((rate, i) => <button key={rate.start ?? 'base'} onClick={() => openEditor(i)}>
           <span>{rate.start ? monthLabel(dateParts(rate.start)) + '1日〜' : '基本給'}
             {rates[i+1] && <small>{i === 0 && '〜'}{endLabel(rates[i+1].start!)}</small>}</span>
           <strong>時給 {rate.wage.toLocaleString('ja-JP')}円</strong><Icon name="chevron-right" />
         </button>)}
-        <button className="wage-add" disabled={busy} onClick={() => edit(rates.length)}>
+        <button className="wage-add" onClick={() => openEditor(rates.length)}>
           ＋ {rates.length ? '時給を追加' : '基本給を設定'}
         </button>
       </div>
-      {editing !== null && <RateEditor rates={rates} index={editing} close={() => edit(null)}
-        update={next => { setDraft(next); edit(null); setSaved(false); setError(''); }} />}
-      <p role="status">{draft ? '変更はまだ保存されていません。' : saved ? '保存しました。' : ''}
+      {editing !== null && <RateEditor rates={rates} index={editing} update={save} close={reload => {
+        edit(null);
+        if (reload) retry(n => n + 1);
+      }} />}
+      <p role="status">{saved && '保存しました。'}
         {app.prefix && 'サンプルの設定は再読み込みで消えます。'}</p>
-      <button className="add-shift wage-save" disabled={!draft || busy} onClick={save}>{busy ? '保存中…' : '保存する'}</button>
     </> : !error && <p>読み込み中…</p>}
-    {error && <div role="alert">{error}<button onClick={() => {
-      if (!draft || window.confirm('編集中の変更を破棄して読み込み直しますか？')) {
-        setDraft(null); retry(n => n + 1); setSaved(false);
-      }
-    }}>再読み込み</button></div>}
+    {error && <div role="alert">{error}<button onClick={() => retry(n => n + 1)}>再読み込み</button></div>}
   </section>;
 }

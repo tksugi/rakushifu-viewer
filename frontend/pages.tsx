@@ -49,7 +49,7 @@ export function SearchPage({ app, month, onMonthChange = () => {}, active, searc
   </section>;
 }
 
-export function PayPage({ app, month, onMonthChange = () => {}, active, settings }: MonthProps & { app: AppData; active: boolean; settings: Settings }) {
+export function PayPage({ app, month, onMonthChange = () => {}, active, settings, onOpenWages }: MonthProps & { app: AppData; active: boolean; settings: Settings; onOpenWages: () => void }) {
   const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active);
   const data = query.value;
   const rate = data?.rate;
@@ -59,7 +59,7 @@ export function PayPage({ app, month, onMonthChange = () => {}, active, settings
     <div className="pay-page-content">
       <Result state={query} label="計算中…">{data && <div aria-live="polite">
         <div className="pay-total"><span>給与の概算</span><strong>{rate ? yen(data.estimated_yen) : '時給未設定'}</strong></div>
-        {!rate && <p className="pay-note">アカウントから時給を設定してください。</p>}
+        {!rate && <button type="button" className="pay-set-wage" onClick={onOpenWages}>時給を設定する</button>}
         {[['シフト', data.shift_count + '件'], ['予定時間', duration(data.scheduled_minutes)], ['休憩', duration(data.break_minutes)],
           ['実働時間', duration(data.worked_minutes)], ['深夜時間', duration(data.night_minutes)]].map(([label, value]) =>
           <div className="pay-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}

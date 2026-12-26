@@ -334,8 +334,18 @@ describe('session and input boundaries', () => {
     await advance();
     expect(screen.queryByRole('spinbutton')).toBeNull();
     expect(screen.getByText('時給未設定')).toBeTruthy();
+    expect(screen.queryByText('アカウントから時給を設定してください。')).toBeNull();
+    click('時給を設定する');
+    expect(screen.getByRole('button', { name: 'アカウントを表示' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: '時給設定' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: '＋ 基本給を設定' })).toBeTruthy();
+    click('給与の概算を表示');
     click('次月');
     click('アカウントを表示');
+    expect(screen.queryByRole('button', { name: '＋ 基本給を設定' })).toBeNull();
+    click('時給設定');
+    expect(screen.queryByRole('link', { name: 'サンプルを終了' })).toBeNull();
     click('＋ 基本給を設定');
     const wage = screen.getByLabelText('時給') as HTMLInputElement;
     for (const value of ['-1','100001','']) {
@@ -349,6 +359,9 @@ describe('session and input boundaries', () => {
     fireEvent.change(screen.getByLabelText('休日手当'), { target: { value: '100' } });
     click('土');
     click('追加する');
+    click('アカウントに戻る');
+    expect(screen.getByRole('link', { name: 'サンプルを終了' })).toBeTruthy();
+    click('時給設定');
     click('＋ 時給を追加');
     expect((screen.getByLabelText('時給') as HTMLInputElement).value).toEqual('1200');
     click('期間 2026年11月1日以降のシフト');
@@ -356,7 +369,7 @@ describe('session and input boundaries', () => {
     click('完了');
     click('追加する');
     expect(screen.getByText('〜2026年11月30日')).toBeTruthy();
-    click('保存する');
+    expect(screen.queryByRole('button', {name:'保存する'})).toBeNull();
     click('給与の概算を表示');
     await advance();
     const req = f.requests.filter(r => r.url.endsWith('/api/pay/estimate')).at(-1);
@@ -375,16 +388,18 @@ describe('session and input boundaries', () => {
     await advance();
     respond(initial);
     fireEvent.click(screen.getByRole('button', { name: 'アカウントを表示' }));
+    expect(f.count('/api/pay/settings')).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: '時給設定' }));
     await advance();
     fireEvent.click(screen.getByText('基本給'));
     fireEvent.change(screen.getByLabelText('時給'), { target: { value: '1450' } });
-    fireEvent.click(screen.getByText('変更する'));
-    const button = screen.getByText('保存する') as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
-    f.fetcher.mockResolvedValueOnce(Response.json({error:'別の画面で変更されました'}, {status:409}));
+    const button = screen.getByText('変更する') as HTMLButtonElement;
+    f.fetcher.mockResolvedValueOnce(Response.json({error:'保存できませんでした'}, {status:503}));
     fireEvent.click(button);
+    expect(button.disabled).toBe(true);
     await advance();
-    expect(screen.getByRole('alert').textContent).toContain('別の画面');
+    expect(screen.getByRole('alert').textContent).toContain('保存できませんでした');
+    expect((screen.getByLabelText('時給') as HTMLInputElement).value).toBe('1450');
     expect(button.disabled).toBe(false);
     const rates = [{...base, wage:1450}];
     respond({version:'updated',rates});
@@ -396,16 +411,51 @@ describe('session and input boundaries', () => {
       body:JSON.stringify({version:'original',rates}),
     }));
   });
+  it('writes on add and reloads on closing a conflicted deletion', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    render(<App app={f.app} />, {wrapper:f.wrapper});
+    await advance();
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', {name}));
+    click('アカウントを表示');
+    const base = { start:null, wage:1200, bonus:25, holiday:null };
+    const initial = {version:'a', rates:[base]};
+    f.fetcher.mockResolvedValueOnce(Response.json(initial));
+    click('時給設定');
+    await advance();
+    click('＋ 時給を追加');
+    const rates = [base, {...base, start:'2026-11-01'}];
+    f.fetcher.mockResolvedValueOnce(Response.json({version:'b', rates}));
+    click('追加する');
+    await advance();
+    expect(f.fetcher).toHaveBeenLastCalledWith('/api/pay/settings', expect.objectContaining({
+      method:'PUT', body:JSON.stringify({version:'a',rates}),
+    }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByText('2026年11月1日〜'));
+    vi.stubGlobal('confirm', () => true);
+    f.fetcher.mockResolvedValueOnce(Response.json({error:'競合'}, {status:409}));
+    click('この期間を削除');
+    await advance();
+    expect(f.fetcher).toHaveBeenLastCalledWith('/api/pay/settings', expect.objectContaining({
+      method:'PUT', body:JSON.stringify({version:'b', rates:[base]}),
+    }));
+    expect(screen.getByRole('alert').textContent).toContain('別の画面');
+    f.fetcher.mockResolvedValueOnce(Response.json(initial));
+    click('閉じる');
+    await advance();
+    expect(screen.queryByText('2026年11月1日〜')).toBeNull();
+  });
   it('shows only the calculated rate and hides old amounts when settings change', async () => {
     const f = fixture(); await f.app.ensureSession();
     const rate = { start:null, wage:1200, bonus:25, holiday:null };
     f.fetcher.mockResolvedValueOnce(Response.json({ ...pay, rate }, { headers: { 'X-App-Scope': f.state.scope, 'X-Shift-Revision': 'r1', 'X-Shift-Remaining-Seconds': '120', 'X-Shift-Fetched-At': String(f.state.fetched) } }));
-    const view = render(<PayPage app={f.app} month={month} active settings={defaultSettings} />, { wrapper:f.wrapper });
+    const view = render(<PayPage app={f.app} onOpenWages={vi.fn()} month={month} active settings={defaultSettings} />, { wrapper:f.wrapper });
     await advance();
     expect(screen.getByText('1,300円')).toBeTruthy();
     expect(screen.getByText('1,200円')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '時給を設定する' })).toBeNull();
     expect(screen.queryByRole('spinbutton')).toBeNull();
-    view.rerender(<PayPage app={f.app} month={month} active settings={{version:'new',rates:[]}} />);
+    view.rerender(<PayPage app={f.app} onOpenWages={vi.fn()} month={month} active settings={{version:'new',rates:[]}} />);
     expect(screen.queryByText('1,300円')).toBeNull();
     await advance();
     expect(screen.getByText('時給未設定')).toBeTruthy();

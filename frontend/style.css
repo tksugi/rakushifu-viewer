@@ -932,6 +932,11 @@ body {
     border-bottom: 1px solid var(--border-light);
     font-size: .84rem;
 }
+.pay-set-wage {
+    width: 100%; min-height: 46px; margin: 4px 0 12px; border: 0; border-radius: var(--radius-md);
+    background: var(--primary-dark); color: white; font-weight: 700; cursor: pointer;
+}
+.pay-set-wage:hover { background: var(--primary); }
 .pay-note {
     margin: 16px 0 0;
     color: var(--text-muted);
@@ -1537,8 +1542,19 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 }
 
 /* Account wage history and period editor */
-.wage-settings { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
-.wage-settings h2 { font-size: 1rem; font-weight: 700; margin-bottom: 12px; }
+.account-menu-item, .account-back {
+    display: flex; align-items: center; gap: 10px; color: var(--primary-dark);
+    background: transparent; border: 0; font-weight: 600; cursor: pointer;
+}
+.account-menu-item {
+    width: 100%; padding: 14px; margin-bottom: 24px; color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.account-menu-item:hover { background: var(--primary-50); }
+.account-menu-item .bi-cash-coin { color: var(--primary-dark); font-size: 1.2rem; }
+.account-menu-item .bi-chevron-right { margin-left: auto; color: var(--text-secondary); }
+.account-back { padding: 10px 0; margin-bottom: 10px; font-size: .9rem; }
+.account-back:hover { text-decoration: underline; }
 .wage-list { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 .wage-list button, .wage-line, .wage-dialog .wage-period {
     display: flex; align-items: center; gap: 8px; width: 100%; min-height: 56px;
@@ -1553,8 +1569,7 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 .wage-settings p { font-size: .85rem; margin: 10px 0; color: var(--text-secondary); }
 .wage-settings [role=alert] { margin-top: 12px; color: #be123c; }
 .wage-settings [role=alert] button { background: none; border: 0; color: var(--primary-dark); }
-.wage-settings .wage-save, .wage-dialog footer button { width: 100%; min-height: 46px; font-size: 1rem; }
-.wage-save:disabled { background: var(--surface-secondary); color: var(--text-secondary); cursor: default; }
+.wage-dialog footer button { width: 100%; min-height: 46px; font-size: 1rem; }
 .wage-dialog { height: min(672px, calc(100dvh - 24px)); }
 .wage-dialog header, .wage-picker header { display: flex; align-items: center; gap: 14px; }
 .wage-dialog header button { font-size: 1.4rem; padding: 0; width: 44px; }

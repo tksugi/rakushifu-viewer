@@ -20,6 +20,7 @@ type Page = typeof tabs[number][0];
 export function App({ app, visible = true }: { app: AppData; visible?: boolean }) {
   const [month, setMonth] = useState<Month>(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() + 1 }; });
   const [page, setPage] = useState<Page>('calendar');
+  const [showWages, setShowWages] = useState(false);
   const [adding, setAdding] = useState(false);
   const now = new Date();
   const initialDay = [month.year, month.month, month.year === now.getFullYear() && month.month === now.getMonth()+1 ? now.getDate() : 1].map(n => String(n).padStart(2, '0')).join('-');
@@ -38,10 +39,18 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   const swipe = useRef<{ x: number; y: number } | null>(null);
   function changePage(next: Page) {
     swipe.current = null;
+    if (page === 'account' && showWages) {
+      setShowWages(false);
+      if (next === page) window.scrollTo({ top: 0 });
+    }
     if (next === page) return;
-    scroll.current[page] = window.scrollY;
+    scroll.current[page] = page === 'account' ? 0 : window.scrollY;
     pendingScroll.current = scroll.current[next];
     setPage(next);
+  }
+  function openWages() {
+    changePage('account');
+    setShowWages(true);
   }
   useLayoutEffect(() => {
     if (pendingScroll.current != null) { window.scrollTo({ top: pendingScroll.current, behavior: 'instant' }); pendingScroll.current = null; }
@@ -106,13 +115,24 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
       {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
       <div hidden={page !== 'calendar'}><CalendarPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
-      <div hidden={page !== 'pay'}><PayPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
-      <section hidden={page !== 'account'} className="account-panel"><h1>アカウント</h1>
-        <WageSettings app={app} active={page === 'account'} settings={settings} onSaved={setSettings} />
-        {app.prefix ? <a className="logout-link" href="/login">サンプルを終了</a> : <form method="post" action="/logout" onSubmit={event => {
-          event.preventDefault(); publishSessionChange(); app.end(false);
-          const form = document.createElement('form'); form.method = 'post'; form.action = '/logout'; form.hidden = true; document.body.appendChild(form); form.submit();
-        }}><button className="logout-link" type="submit" aria-label="ログアウト"><Icon name="box-arrow-right" /><span>ログアウト</span></button></form>}
+      <div hidden={page !== 'pay'}><PayPage app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
+      <section hidden={page !== 'account'} className="account-panel">
+        <div hidden={showWages}>
+          <h1>アカウント</h1>
+          <button className="account-menu-item" onClick={openWages}>
+            <Icon name="cash-coin" />時給設定<Icon name="chevron-right" />
+          </button>
+          {app.prefix ? <a className="logout-link" href="/login">サンプルを終了</a> : <form method="post" action="/logout" onSubmit={event => {
+            event.preventDefault(); publishSessionChange(); app.end(false);
+            const form = document.createElement('form'); form.method = 'post'; form.action = '/logout'; form.hidden = true; document.body.appendChild(form); form.submit();
+          }}><button className="logout-link" type="submit" aria-label="ログアウト"><Icon name="box-arrow-right" /><span>ログアウト</span></button></form>}
+        </div>
+        <div hidden={!showWages}>
+          <button className="account-back" onClick={() => setShowWages(false)}>
+            <Icon name="chevron-left" />アカウントに戻る
+          </button>
+          <WageSettings app={app} active={page === 'account' && showWages} settings={settings} onSaved={setSettings} />
+        </div>
       </section>
     </main>
     {adding && visible && <Manual app={app} date={initialDay} close={() => setAdding(false)} onSaved={iso => { setMonth(dateParts(iso)); changePage('calendar'); }} />}
