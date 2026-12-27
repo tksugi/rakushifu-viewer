@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { execute } from './core.js';
-import { Failure, schedule } from './upstream.js';
+import { Failure, schedule, monthRange, getUserSubmitTerms, getDesiredSchedules } from './upstream.js';
 
 export const now = () => Date.now() / 1000;
 export const random = (size = 32) =>
@@ -39,11 +39,14 @@ export async function load(state, q) {
   return { data, fetched: now(), revision: crypto.randomUUID() };
 }
 
-const key = (q) => q.year + '-' + q.month;
+const requested = (q) => q.op === 'requested-shifts';
+const key = (q) => (requested(q) ? 'requested:' : '') + q.year + '-' + q.month;
 
 export class SessionObject extends DurableObject {
   #cache = new Map();
   #pending = new Map();
+  #requested = new Map();
+  #terms = null;
 
   async create(state, q, initial) {
     const db = this.ctx.storage;
@@ -74,6 +77,8 @@ export class SessionObject extends DurableObject {
   }
   async remove() {
     this.#cache.clear();
+    this.#requested.clear();
+    this.#terms = null;
     this.#pending.clear();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -83,10 +88,53 @@ export class SessionObject extends DurableObject {
     if (state)
       await this.ctx.storage.setAlarm(Math.ceil(state.expires_at * 1000));
   }
-  async #fetch(state, q) {
+  async #loadRequested(state, q) {
+    // Share the terms request across months, including concurrent first loads.
+    if (!this.#terms || this.#terms.expires <= now()) {
+      this.#terms = {
+        expires: now() + 120,
+        promise: getUserSubmitTerms(state),
+        pending: new Map(),
+      };
+    }
+    const cached = this.#terms;
+    let terms;
+    try {
+      terms = await cached.promise;
+    } catch (error) {
+      if (this.#terms === cached) this.#terms = null;
+      throw error;
+    }
+    const range = monthRange(q);
+    const periods = [];
+    let expires = cached.expires;
+    for (const term of terms) {
+      if (term.end_date < range.start_date || term.start_date > range.end_date) continue;
+      const period = { ...term };
+      periods.push(period);
+      if (!term.submitted) continue;
+      if (!(await this.#read())) throw new Failure(401);
+      try {
+        // A single API period can overlap two concurrently requested months.
+        if (!cached.pending.has(term)) {
+          cached.pending.set(term, getDesiredSchedules(state, term)
+            .finally(() => cached.pending.delete(term)));
+        }
+        period.results = await cached.pending.get(term);
+      } catch (error) {
+        if (error instanceof Failure && error.status === 401) throw error;
+        // An absent results array marks only this submitted period as failed.
+        expires = Math.min(expires, now() + 30);
+      }
+    }
+    const data = execute(JSON.stringify(q), JSON.stringify(periods), JSON.stringify(state.viewer));
+    if (!data) throw new Failure(502);
+    return { data, fetched: now(), expires, revision: crypto.randomUUID() };
+  }
+  async #fetch(state, q, cache) {
     let entry;
     try {
-      entry = await load(state, q);
+      entry = requested(q) ? await this.#loadRequested(state, q) : await load(state, q);
     } catch (error) {
       if (error instanceof Failure && error.status === 401) {
         await this.remove();
@@ -99,33 +147,33 @@ export class SessionObject extends DurableObject {
     if (!current || current.jwt_key !== state.jwt_key) return { status: 401 };
     current.cookies = state.cookies;
     await this.ctx.storage.put('session', JSON.stringify(current));
-    for (const [k, v] of this.#cache)
-      if (v.fetched + 120 <= now()) this.#cache.delete(k);
-    if (this.#cache.size >= 3)
-      this.#cache.delete(this.#cache.keys().next().value);
-    this.#cache.set(key(q), entry);
+    for (const [k, v] of cache)
+      if ((v.expires ?? v.fetched + 120) <= now()) cache.delete(k);
+    if (cache.size >= 3) cache.delete(cache.keys().next().value);
+    cache.set(key(q), entry);
     return entry;
   }
   async query(q) {
     const state = await this.#read();
     if (!state) return { status: 401 };
     const k = key(q);
-    let entry = this.#cache.get(k);
-    if (!entry || entry.fetched + 120 <= now()) {
+    const cache = requested(q) ? this.#requested : this.#cache;
+    let entry = cache.get(k);
+    if (!entry || (entry.expires ?? entry.fetched + 120) <= now()) {
       if (!this.#pending.has(k))
         this.#pending.set(
           k,
-          this.#fetch(state, q).finally(() => this.#pending.delete(k)),
+          this.#fetch(state, q, cache).finally(() => this.#pending.delete(k)),
         );
       entry = await this.#pending.get(k);
       if (entry.status) return entry;
       if (!(await this.#read())) return { status: 401 };
     }
-    const body = execute(
+    const body = requested(q) ? entry.data : execute(
       JSON.stringify(q),
       entry.data,
       JSON.stringify(state.viewer),
     );
-    return { body, fetched: entry.fetched, revision: entry.revision };
+    return { body, fetched: entry.fetched, expires: entry.expires, revision: entry.revision };
   }
 }

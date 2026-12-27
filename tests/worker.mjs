@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const root = resolve('.cloudflare/output/v1/workers/default/bundle');
+let typedHandler;
 let calls = 0,
   schedules = 0,
   delay,
@@ -56,11 +57,15 @@ const options = {
             if (url.pathname === '/authenticated_users') {
               if (request.headers.has('cookie'))
                 return new Response('', { status: 400 });
-              return new Response('<div data-csrf-token="mock">', {
-                headers: {
-                  'Set-Cookie': '_Rakushifu_session=fixture; Path=/ajax',
-                },
-              });
+              const response = new Response('<div data-csrf-token="mock">');
+              response.headers.append('Set-Cookie', '_Rakushifu_session=fixture; Path=/ajax');
+              response.headers.append('Set-Cookie', '_Rakushifu_session=typed; Path=/typed');
+              return response;
+            }
+            if (url.pathname.startsWith('/typed/api/staff/') && typedHandler) {
+              if (request.headers.get('cookie') !== '_Rakushifu_session=typed')
+                return new Response('', { status: 403 });
+              return typedHandler(url, request);
             }
             if (request.headers.get('cookie') !== '_Rakushifu_session=fixture')
               return new Response('', { status: 403 });
@@ -477,4 +482,154 @@ test('wages persist by account, reject stale writes and select the latest month'
   assert.deepEqual((await (await read(cookie)).json()).rates, [base]);
   const other = pair(await signIn('rates-b'));
   assert.deepEqual((await (await read(other)).json()).rates, []);
+});
+
+const requested = '/api/requested-shifts?year=2027&month=2';
+const term = (start_date, end_date, submitted = true) => ({
+  start_date, end_date, submitted, user_id: 1, store_id: 7,
+  submit_end_at: '2020-01-01T00:00:00+09:00',
+});
+const february = [
+  term('2027-02-01', '2027-02-15'),
+  term('2027-02-16', '2027-02-28'),
+];
+const work = {
+  user_id: 1, belonging_store_id: 7, off: false, off_type: 0,
+  start_hour: 18, start_minute: 30, end_hour: 24, end_minute: 0,
+  memo_text: 'synthetic-private',
+};
+
+test('requested shifts use the exact submitted ranges and independent session caches', async (t) => {
+  const paths = [];
+  typedHandler = (url, req) => {
+    paths.push(url.pathname + url.search);
+    if (req.method !== 'GET' || req.headers.has('x-csrf-token') ||
+        req.headers.get('accept') !== 'application/json, text/plain, */*' ||
+        req.headers.get('referer') !== 'https://skylark.enterprise.rakushifu.com/staff/v2/schedules/multiple_stores_submit')
+      return new Response('', { status: 400 });
+    if (url.pathname.endsWith('/user_submit_terms'))
+      return Response.json({ results: [
+        ...february, term('2027-03-02', '2027-03-10', false),
+        term('2027-06-01', '2027-06-13'),
+        { ...term('2027-03-11', '2027-03-15'), user_id: 2 },
+        { ...term('2027-03-16', '2027-03-31'), store_id: 8 },
+      ] });
+    const first = url.searchParams.get('start_date') === '2027-02-01';
+    const results = Array.from({ length: first ? 15 : 13 }, (_, i) => ({
+      ...work, date: '2027-02-' + String(i + (first ? 1 : 16)).padStart(2, '0'),
+      off: i >= (first ? 11 : 7),
+    }));
+    return Response.json({ results });
+  };
+  t.after(() => { typedHandler = undefined; });
+  assert.equal((await get(requested)).status, 401);
+  const cookie = pair(await signIn('requests'));
+  assert.equal((await get(requested, cookie, {})).status, 405);
+  assert.equal((await get(requested.replace('month=2', 'month=13'), cookie)).status, 400);
+  const confirmedPath = requested.replace('requested-shifts', 'calendar');
+  const confirmed = await get(confirmedPath, cookie);
+  assert.deepEqual(paths, []);
+  const [a, b, march] = await Promise.all([
+    get(requested + '&user_id=2&store_id=8', cookie), get(requested, cookie),
+    get(requested.replace('month=2', 'month=3'), cookie),
+  ]);
+  assert.equal(a.status, 200);
+  assert.equal(a.headers.get('cache-control'), 'no-store');
+  const rev = r => r.headers.get('x-shift-revision');
+  assert.equal(rev(a), rev(b));
+  assert.notEqual(rev(a), rev(confirmed));
+  assert.equal(rev(confirmed), rev(await get(confirmedPath, cookie)));
+  assert.equal(rev(a), rev(await get(requested, cookie)));
+  const days = Object.values(await a.json());
+  assert.equal(days.length, 28);
+  assert.equal(days.slice(0, 15).filter(d => d.status === 'off').length, 4);
+  assert.equal(days.filter(d => d.status === 'work').length, 18);
+  assert.deepEqual(days[0], { status: 'work', shifts: [{ start: '18:30', end: '24:00' }] });
+  assert.doesNotMatch(JSON.stringify(days), /memo|private|user_id|store_id/);
+  const next = await march.json();
+  assert.equal(next['2027-03-02'].status, 'unsubmitted');
+  assert.equal(next['2027-03-11'].status, 'unavailable');
+  assert.deepEqual(paths, [
+    '/typed/api/staff/user_submit_terms',
+    '/typed/api/staff/desired_schedules?start_date=2027-02-01&end_date=2027-02-15',
+    '/typed/api/staff/desired_schedules?start_date=2027-02-16&end_date=2027-02-28',
+  ]);
+  const pay = await get('/api/pay/estimate', cookie, {
+    year: 2027, month: 2, hourly_wage: 1000, night_bonus_percent: 25,
+  });
+  assert.equal((await pay.json()).estimated_yen, 5000);
+  const other = pair(await signIn('requests-other'));
+  assert.notEqual(rev(a), rev(await get(requested, other)));
+  assert.equal(paths.length, 6);
+  await get('/logout', cookie, {});
+  assert.equal((await get(requested, cookie)).status, 401);
+});
+
+test('invalid terms, partial failure, and expired upstream credentials stay distinct', async (t) => {
+  const cookie = pair(await signIn('partial'));
+  t.after(() => { typedHandler = undefined; });
+  typedHandler = () => Response.json({ results: [term('2027-02-29', '2027-03-01')] });
+  assert.equal((await get(requested, cookie)).status, 502);
+  typedHandler = url => {
+    if (url.pathname.endsWith('/user_submit_terms'))
+      return Response.json({ results: [...february, term('2027-03-01', '2027-03-02')] });
+    const date = url.searchParams.get('start_date');
+    if (date === '2027-02-01') return Response.json({ results: [{ ...work, date }] });
+    return new Response('', { status: date === '2027-02-16' ? 503 : 403 });
+  };
+  const partial = await get(requested, cookie);
+  assert.equal(partial.status, 200);
+  const days = await partial.json();
+  assert.equal(days['2027-02-01'].status, 'work');
+  assert.equal(days['2027-02-02'].status, 'missing');
+  assert.equal(days['2027-02-16'].status, 'error');
+  assert.ok(Number(partial.headers.get('x-shift-remaining-seconds')) <= 30);
+  assert.equal((await get(requested.replace('month=2', 'month=3'), cookie)).status, 401);
+  assert.equal((await get(session, cookie)).status, 401);
+});
+
+test('sample requests are synthetic and offline', async () => {
+  const before = calls;
+  const sample = await get('/sample' + requested);
+  const days = await sample.json();
+  assert.equal(days['2027-02-04'].status, 'work');
+  for (const day of Object.values(days))
+    assert.equal(day.shifts.length, day.status === 'work' ? 1 : 0);
+  assert.equal(calls, before);
+});
+
+test('cross-year requests share a period, and a late response cannot restore logout', { timeout: 5000 }, async (t) => {
+  const cookie = pair(await signIn('requests-boundary'));
+  const december = '/api/requested-shifts?year=2026&month=12';
+  const january = '/api/requested-shifts?year=2027&month=1';
+  let count = 0;
+  let notify, release;
+  const fetching = new Promise(resolve => { notify = resolve; });
+  const late = new Promise(resolve => { release = resolve; });
+  t.after(() => { typedHandler = undefined; release(); });
+  typedHandler = async url => {
+    if (url.pathname.endsWith('/user_submit_terms'))
+      return Response.json({ results: [term('2026-12-28', '2027-01-04'), ...february] });
+    if (url.searchParams.get('start_date') === '2026-12-28') {
+      count++;
+      assert.equal(url.searchParams.get('end_date'), '2027-01-04');
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return Response.json({ results: [
+        { ...work, date: '2026-12-31' }, { ...work, date: '2027-01-01', off: true },
+      ] });
+    }
+    notify();
+    await late;
+    return Response.json({ results: [] });
+  };
+  const [dec, jan] = await Promise.all([get(december, cookie), get(january, cookie)]);
+  assert.equal((await dec.json())['2026-12-31'].status, 'work');
+  assert.equal((await jan.json())['2027-01-01'].status, 'off');
+  assert.equal(count, 1);
+  const response = get(requested, cookie);
+  await fetching;
+  await get('/logout', cookie, {});
+  release();
+  assert.equal((await response).status, 401);
+  assert.equal((await get(january, cookie)).status, 401);
 });

@@ -1,4 +1,4 @@
-import { profile } from './core.js';
+import { profile, submit_terms } from './core.js';
 const enterprise = 'https://skylark.enterprise.rakushifu.com';
 const accounts = 'https://accounts.rakushifu.com';
 const api = 'https://api.accounts.rakushifu.com';
@@ -149,18 +149,21 @@ export async function login(employee_code, password) {
   };
 }
 
-export async function schedule(state, { year, month }) {
-  const { viewer, cookies, csrf_token } = state;
+export function monthRange({ year, month }) {
   const prefix =
     String(year).padStart(4, '0') + '-' + String(month).padStart(2, '0') + '-';
   const end = new Date(0);
   end.setUTCFullYear(year, month, 0);
+  return { start_date: prefix + '01', end_date: prefix + end.getUTCDate() };
+}
+
+export async function schedule(state, q) {
+  const { viewer, cookies, csrf_token } = state;
   const params = new URLSearchParams({
     page_ctx_name: 'staff',
     store_id: viewer.store_id,
     'genre_ids[]': viewer.genre_id,
-    start_date: prefix + '01',
-    end_date: prefix + end.getUTCDate(),
+    ...monthRange(q),
     is_staff_print_page: 'false',
   });
   const headers = {
@@ -173,8 +176,34 @@ export async function schedule(state, { year, month }) {
     enterprise + '/ajax/admin/v2/schedules?' + params,
     headers,
   );
+  return checked(res);
+}
+
+function checked(res) {
   if ([401, 403].includes(res.status) || /sign[_-]in/.test(res.url.href))
     throw new Failure(401, 'ログインの有効期限が切れました');
   if (res.status !== 200 || !res.text) throw failed();
   return res.text;
+}
+
+async function staffGet(state, path) {
+  return checked(await request(state.cookies, enterprise + '/typed/api/staff/' + path, {
+    accept: 'application/json, text/plain, */*',
+    referer: enterprise + '/staff/v2/schedules/multiple_stores_submit',
+  }));
+}
+
+export async function getUserSubmitTerms(state) {
+  const text = await staffGet(state, 'user_submit_terms');
+  const terms = submit_terms(text, JSON.stringify(state.viewer));
+  if (!terms) throw failed();
+  return JSON.parse(terms);
+}
+
+export async function getDesiredSchedules(state, { start_date, end_date }) {
+  const params = new URLSearchParams({ start_date, end_date });
+  const text = await staffGet(state, 'desired_schedules?' + params);
+  const results = JSON.parse(text)?.results;
+  if (!Array.isArray(results)) throw failed();
+  return results;
 }
