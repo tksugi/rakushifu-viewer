@@ -242,7 +242,7 @@ async function route(request, env, objects) {
     return Response.json({ ok: true });
   }
   const match = path.match(
-    /^(\/sample)?\/api\/(session|calendar|shifts|staff(?:\/\d+)?|pay\/estimate)$/,
+    /^(\/sample)?\/api\/(session|calendar|requested-shifts|shifts|staff(?:\/\d+)?|pay\/estimate)$/,
   );
   if (!match)
     return error(
@@ -290,7 +290,8 @@ async function route(request, env, objects) {
     }
   }
   const window = Math.floor(now() / 120) * 120;
-  if (!sample) {
+  const requested = endpoint === 'requested-shifts';
+  if (!sample && !requested) {
     const store = await manualStore(objects, session.viewer, q);
     q.manual = await store.read();
   }
@@ -298,7 +299,7 @@ async function route(request, env, objects) {
     ? {
         body: execute(JSON.stringify(q), '', JSON.stringify(sampleViewer)),
         fetched: window,
-        revision: ['sample', q.year, q.month, window].join('-'),
+        revision: [requested ? 'sample-requested' : 'sample', q.year, q.month, window].join('-'),
       }
     : await session.stub.query(q);
   if (result.status === 401) return clear(unauthorized());
@@ -311,7 +312,7 @@ async function route(request, env, objects) {
       'X-Shift-Revision': [result.revision, ...Object.values(q.manual ?? {}).map(row => row.version)].join('-'),
       'X-Shift-Fetched-At': String(result.fetched),
       'X-Shift-Remaining-Seconds': String(
-        Math.max(0, result.fetched + 120 - now()),
+        Math.max(0, (result.expires ?? result.fetched + 120) - now()),
       ),
     },
   });

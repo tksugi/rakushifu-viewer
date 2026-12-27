@@ -21,6 +21,7 @@ export function validDate(value: string): boolean {
 }
 export function duration(minutes: number) { return `${Math.floor(Math.max(0, minutes) / 60)}時間${String(Math.max(0, minutes) % 60).padStart(2, '0')}分`; }
 export const calendarDescriptor = (m: Month): Descriptor => ({ key: `calendar:${monthKey(m)}`, month: monthKey(m), url: `/api/calendar?year=${m.year}&month=${m.month}` });
+export const requestedDescriptor = (m: Month): Descriptor => ({ key: `requested:${monthKey(m)}`, month: monthKey(m), url: `/api/requested-shifts?year=${m.year}&month=${m.month}` });
 export const searchDescriptor = (m: Month, q: string): Descriptor => ({ key: `search:${monthKey(m)}:${q}`, month: monthKey(m), url: `/api/staff?year=${m.year}&month=${m.month}&q=${encodeURIComponent(q)}` });
 export const staffDescriptor = (m: Month, id: number): Descriptor => ({ key: `staff:${monthKey(m)}:${id}`, month: monthKey(m), url: `/api/staff/${id}?year=${m.year}&month=${m.month}` });
 export const dayDescriptor = (date: string): Descriptor => ({ key: `day:${date}`, month: monthKey(dateParts(date)), url: `/api/shifts?date=${date}` });
@@ -41,6 +42,7 @@ export function payDescriptor(m: Month, settings: Settings, sample = false): Des
 export class AppData {
   readonly client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 300000 } } });
   readonly cache: DataCache;
+  readonly requestedCache: DataCache;
   readonly failures = new Map<string, number>();
   info: Session | null = null;
   ended = false;
@@ -51,7 +53,9 @@ export class AppData {
   private refresh: Promise<void> | null = null;
   private refreshController: AbortController | null = null;
   constructor(readonly prefix: string, private onEnd: (redirect: boolean) => void, private fetcher: typeof fetch = (...args) => fetch(...args)) {
-    this.cache = new globalThis.ViewDataCache((url, options) => this.request(url, options), { onSessionChanged: () => this.end() });
+    const createCache = () => new globalThis.ViewDataCache((url, options) => this.request(url, options), { onSessionChanged: () => this.end() });
+    this.cache = createCache();
+    this.requestedCache = createCache();
     this.client.getQueryCache().subscribe(event => {
       if (event.type === 'removed') this.failures.delete(String(event.query.queryKey[1]));
     });
@@ -76,11 +80,13 @@ export class AppData {
       body: JSON.stringify(payload),
     });
     if (!response.ok) throw new ApiError((await response.json()).error || '保存できませんでした');
-    await this.client.cancelQueries();
+    const confirmed = { predicate: (query: { queryKey: readonly unknown[] }) =>
+      this.cacheFor(String(query.queryKey[1])) === this.cache };
+    await this.client.cancelQueries(confirmed);
     if (this.ended) return;
     this.cache.clear();
     this.cache.scope = scope;
-    await this.client.invalidateQueries();
+    await this.client.invalidateQueries(confirmed);
   }
   private async refreshAccess() {
     if (this.refresh) return this.refresh;
@@ -112,7 +118,7 @@ export class AppData {
       if (typeof info.scope !== 'string' || !info.scope || !Number.isSafeInteger(info.user_id) || !(info.expires_in === null || Number.isFinite(info.expires_in))) throw new ApiError('認証情報の形式が不正です');
       if (this.info && info.scope !== this.info.scope) { this.end(); throw new ApiError('Session changed'); }
       this.info = info;
-      this.cache.scope = info.scope;
+      this.cache.scope = this.requestedCache.scope = info.scope;
       if (info.expires_in !== null) {
         this.deadline = started + Math.max(0, info.expires_in * 1000);
         this.scheduleExpiry();
@@ -149,10 +155,14 @@ export class AppData {
     this.sessionController?.abort();
     this.refreshController?.abort();
     this.cache.clear();
+    this.requestedCache.clear();
     this.failures.clear();
     this.client.clear();
     this.info = null;
     this.onEnd(redirect);
+  }
+  private cacheFor(key: string) {
+    return key.startsWith('requested:') ? this.requestedCache : this.cache;
   }
   options<T>(descriptor: Descriptor) {
     return queryOptions({
@@ -161,7 +171,7 @@ export class AppData {
         await this.ensureSession();
         let entry: Entry;
         try {
-          entry = await this.cache.get(descriptor);
+          entry = await this.cacheFor(descriptor.key).get(descriptor);
           this.failures.delete(descriptor.key);
         } catch (error) {
           if (!this.ended) this.failures.set(descriptor.key, (this.failures.get(descriptor.key) ?? 0) + 1);
@@ -169,9 +179,10 @@ export class AppData {
         }
         if (this.ended) throw new ApiError('Session ended');
         for (const query of this.client.getQueryCache().getAll()) {
+          const key = String(query.queryKey[1]);
           const saved = query.state.data as Entry | undefined;
           if (saved?.invalid) void this.client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
-          if (saved && query.state.fetchStatus !== 'fetching' && query.queryKey[1] !== descriptor.key && !this.cache.entries.has(String(query.queryKey[1]))) this.client.removeQueries({ queryKey: query.queryKey, exact: true });
+          if (saved && query.state.fetchStatus !== 'fetching' && key !== descriptor.key && !this.cacheFor(key).entries.has(key)) this.client.removeQueries({ queryKey: query.queryKey, exact: true });
         }
         return entry as Entry<T>;
       },

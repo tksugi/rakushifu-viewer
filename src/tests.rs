@@ -143,3 +143,52 @@ fn holiday_uses_shift_day_once_and_includes_allowance_in_night_rate() {
     q["rate"]["holiday"]["days"] = json!([4]);
     assert_eq!(month.render(&q, 1, 7).unwrap()["estimated_yen"], 5250);
 }
+
+#[test]
+fn requested_leap_day_keeps_one_interval_and_filters_private_rows() {
+    let first = NaiveDate::from_ymd_opt(2028, 2, 1).unwrap();
+    let rows = json!([
+        {"user_id":1,"date":"2028-02-29","off":false,"start_hour":23,"start_minute":0,"end_hour":1,"end_minute":15},
+        {"user_id":1,"date":"2028-02-29","off":false,"start_hour":0,"start_minute":0,"end_hour":7,"end_minute":0},
+        {"user_id":2,"date":"2028-02-29","off":true},
+        {"user_id":1,"date":"2028-02-28","off":false,"start_hour":null,"start_minute":0,"end_hour":24,"end_minute":0},
+        {"user_id":1,"date":"2028-02-28","off":false,"start_hour":16,"start_minute":60,"end_hour":24,"end_minute":0},
+        {"user_id":1,"date":"2028-02-27","off":true,"start_hour":null,"off_type":0},
+        {"user_id":2,"date":"2028-02-26","off":true},
+        {"date":"2028-02-26","off":true},
+        {"user_id":1,"belonging_store_id":8,"date":"2028-02-26","off":true},
+        {"user_id":1,"date":"2028-02-25","off":true},
+        {"user_id":1,"date":"2028-03-01","off":true}
+    ]);
+    let terms = json!([{"start_date":"2028-02-26","end_date":"2028-03-02","submitted":true,"results":rows}]);
+    let days = requested::render(first, &terms.to_string(), 1, 7).unwrap();
+    assert_eq!(days.as_object().unwrap().len(), 29);
+    assert_eq!(days["2028-02-25"]["status"], "unavailable");
+    assert_eq!(days["2028-02-26"]["status"], "missing");
+    assert_eq!(days["2028-02-27"]["status"], "off");
+    assert_eq!(days["2028-02-28"]["status"], "missing");
+    assert_eq!(
+        days["2028-02-29"],
+        json!({"status":"work","shifts":[
+            {"start":"23:00","end":"25:15"}
+        ]})
+    );
+}
+
+#[test]
+fn requested_cross_year_term_and_empty_month() {
+    let first = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+    let terms = json!([{"start_date":"2026-12-28","end_date":"2027-01-02","submitted":false}]);
+    let days = requested::render(first, &terms.to_string(), 1, 7).unwrap();
+    assert_eq!(days["2027-01-02"]["status"], "unsubmitted");
+    assert_eq!(days["2027-01-03"]["status"], "unavailable");
+    let empty = requested::render(first, "[]", 1, 7).unwrap();
+    assert_eq!(empty.as_object().unwrap().len(), 31);
+    assert!(
+        empty
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|d| d["status"] == "unavailable")
+    );
+}
