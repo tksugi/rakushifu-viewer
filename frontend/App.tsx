@@ -20,6 +20,8 @@ type Page = typeof tabs[number][0];
 export function App({ app, visible = true }: { app: AppData; visible?: boolean }) {
   const [month, setMonth] = useState<Month>(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() + 1 }; });
   const [page, setPage] = useState<Page>('calendar');
+  const [requested, setRequested] = useState(false);
+  const showingRequests = page === 'calendar' && requested;
   const [showWages, setShowWages] = useState(false);
   const [adding, setAdding] = useState(false);
   const now = new Date();
@@ -59,6 +61,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   // Wait for the selected calendar before warming adjacent months and sibling tabs.
   // Limit speculative upstream traffic to the existing three-month cache window.
   useEffect(() => {
+    if (showingRequests) return;
     let canceled = false;
     const timer = setTimeout(async () => {
       try {
@@ -77,7 +80,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     }, 450);
     return () => { canceled = true; clearTimeout(timer); };
     // Settings changes are handled by the pay query, never by a full prefetch sweep.
-  }, [app, month, visible]);
+  }, [app, month, visible, showingRequests]);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 4);
@@ -88,7 +91,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     <header className={`app-header${scrolled ? ' scrolled' : ''}`} id="appHeader">
       <div className="header-inner">
         <div className="brand-lockup"><span className="brand-icon" aria-hidden="true"><Icon name="calendar2-week" /></span><span>シフトビューア</span></div>
-        {!app.prefix && <button className="add-shift" onClick={() => setAdding(true)}>＋ シフト登録</button>}
+        {!app.prefix && !showingRequests && <button className="add-shift" onClick={() => setAdding(true)}>＋ シフト登録</button>}
       </div>
     </header>
     <main className="page-shell"
@@ -113,7 +116,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
       }}
     >
       {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
-      <div hidden={page !== 'calendar'}><CalendarPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
+      <div hidden={page !== 'calendar'}><CalendarPage app={app} requested={requested} setRequested={setRequested} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
       <div hidden={page !== 'pay'}><PayPage app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
       <section hidden={page !== 'account'} className="account-panel">
@@ -135,7 +138,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         </div>
       </section>
     </main>
-    {adding && visible && <Manual app={app} date={initialDay} close={() => setAdding(false)} onSaved={iso => { setMonth(dateParts(iso)); changePage('calendar'); }} />}
+    {adding && visible && <Manual app={app} date={initialDay} close={() => setAdding(false)} onSaved={iso => { setMonth(dateParts(iso)); setRequested(false); changePage('calendar'); }} />}
     <nav className="floating-nav" aria-label="画面の切り替え">
       {tabs.map(([value, icon, text, label]) => <button key={value} type="button" className={`dock-item dock-page${page === value ? ' is-active' : ''}`} aria-label={label} aria-current={page === value ? 'page' : undefined} title={label} onClick={() => changePage(value)}><Icon name={icon} /><span>{text}</span></button>)}
     </nav>

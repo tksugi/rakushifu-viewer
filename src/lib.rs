@@ -1,5 +1,6 @@
 mod auth;
 mod request;
+mod requested;
 mod sample;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -292,12 +293,20 @@ pub fn execute(query: &str, payload: &str, viewer: &str) -> Option<String> {
     let date = first(&q)?;
     let v: V = serde_json::from_str(viewer).ok()?;
     let store = num(&v["store_id"])?;
+    let me = num(&v["staff_id"])?;
+    if q["op"] == "requested-shifts" {
+        let days = if payload.is_empty() {
+            sample::requested(date)
+        } else {
+            requested::render(date, payload, me, store)?
+        };
+        return Some(days.to_string());
+    }
     let mut month = if payload.is_empty() {
         sample::generate(date)
     } else {
         parse(&serde_json::from_str(payload).ok()?, store, date)?
     };
-    let me = num(&v["staff_id"])?;
     // The Worker injects only this authenticated viewer's overrides after query validation.
     if let Some(rows) = q["manual"].as_object() {
         month

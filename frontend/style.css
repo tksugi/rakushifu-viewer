@@ -1618,3 +1618,40 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
     .account-panel { padding: 16px; }
     .wage-list button, .wage-dialog .wage-period { padding-inline: 10px; font-size: .82rem; gap: 4px; }
 }
+
+.calendar-mode {
+    display: flex;
+    margin: 10px auto 0;
+    max-width: 280px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+.calendar-mode button {
+    flex: 1;
+    min-height: 38px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.calendar-mode button[aria-pressed="true"] {
+    color: white;
+    background: var(--primary-dark);
+}
+.calendar-day.requested-day { cursor: default; transform: none; border-color: transparent; }
+.requested-day::after { display: none; }
+.request-label {
+    margin: auto 0;
+    font-size: clamp(.62rem, 2.5vw, .75rem);
+    text-align: center;
+    color: var(--text-secondary);
+    text-wrap: balance;
+}
+.requested-day.off { background: var(--primary-50); }
+.off .request-label { color: var(--primary-dark); font-weight: 700; }
+.error .request-label { color: #b91c1c; }

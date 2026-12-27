@@ -1,33 +1,57 @@
-import { AppData, calendarDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, duration } from './data';
+import { AppData, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, duration } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
-import type { CalendarData, Month, Person, PayData, Settings } from './types';
+import type { CalendarData, RequestedData, Month, Person, PayData, Settings } from './types';
 
 interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
-export function CalendarPage({ app, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; active: boolean; onDay: (date: string) => void }) {
-  const query = useView<CalendarData>(app, calendarDescriptor(month), active);
-  const data = query.value;
-  const shiftDays = data ? Object.values(data).filter(day => day.has_me).length : 0;
+const requestLabels = { off: '休み', unsubmitted: '未提出', unavailable: '対象外', missing: 'データなし', error: '取得失敗' };
+
+export function CalendarPage({ app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
+  const confirmed = useView<CalendarData>(app, calendarDescriptor(month), active && !requested);
+  const desired = useView<RequestedData>(app, requestedDescriptor(month), active && requested);
+  const query = requested ? desired : confirmed;
+  const requestedDays = Object.values(desired.value ?? {});
+  const requestedSummary = requestedDays.some(day => day.status === 'error')
+    ? '取得失敗の日があります。自動で再試行します。'
+    : `出勤希望日数：${requestedDays.filter(day => day.status === 'work').length}日`;
+  const summary = requested ? requestedSummary
+    : `自分の勤務日：${Object.values(confirmed.value ?? {}).filter(day => day.has_me).length}日`;
   const today = new Date();
   const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const first = new Date(0); first.setFullYear(month.year, month.month - 1, 1); first.setHours(0, 0, 0, 0);
   const days = new Date(month.year, month.month, 0).getDate();
   return <div className="calendar-layout" id="calendarPage">
     <div className="calendar-sidebar"><section className="month-panel" aria-label="表示中の月">
-      <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">シフトをひと目で。</p></div>
+      <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">{requested ? desired.value && summary : 'シフトをひと目で。'}</p></div>
       <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
     </section></div>
     <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
-      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{data ? `自分の勤務日：${shiftDays}日` : null}</p></div>
+      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
+      <div className="calendar-mode" role="group" aria-label="シフトの表示切り替え">
+        <button type="button" aria-pressed={!requested} onClick={() => setRequested(false)}>確定</button>
+        <button type="button" aria-pressed={requested} onClick={() => setRequested(true)}>希望</button>
+      </div>
       <div className="calendar-header-row">{'日月火水木金土'.split('').map((day, i) => <div key={day} className={`calendar-header${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{day}</div>)}</div>
       <Result state={query}>
-        {data && <div className="calendar-grid">{Array.from({ length: first.getDay() + days }, (_, index) => {
+        {query.value && <div className="calendar-grid">{Array.from({ length: first.getDay() + days }, (_, index) => {
           const day = index - first.getDay() + 1;
           if (day < 1) return <div className="calendar-day empty" key={index} aria-hidden="true" />;
           const date = `${String(month.year).padStart(4, '0')}-${String(month.month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          const entry = data[date] ?? { has_me: false, total_count: 0 };
+          const dayClass = `${date === todayString ? ' is-today' : ''}${index % 7 === 0 ? ' day-sun' : index % 7 === 6 ? ' day-sat' : ''}`;
+          if (requested) {
+            const { status, shifts } = desired.value?.[date] ?? { status: 'error', shifts: [] };
+            return <div key={date} className={`calendar-day requested-day ${status}${dayClass}`} aria-current={date === todayString ? 'date' : undefined}>
+              <span className="date-num">{day}</span>
+              {status === 'work' ? shifts.map(({ start, end }, i) =>
+                <span className="shift-badge mine" key={i}>
+                  <span className="shift-t">{start}</span><span className="shift-sep">〜</span><span className="shift-t">{end}</span>
+                </span>
+              ) : <span className="request-label">{requestLabels[status]}</span>}
+            </div>;
+          }
+          const entry = confirmed.value?.[date] ?? { has_me: false, total_count: 0 };
           const otherCount = entry.total_count - (entry.has_me ? 1 : 0);
-          return <button type="button" key={date} className={`calendar-day${entry.manual ? ' manual-day' : ''}${entry.has_me ? ' has-my-shift' : ''}${date === todayString ? ' is-today' : ''}${index % 7 === 0 ? ' day-sun' : index % 7 === 6 ? ' day-sat' : ''}`} aria-label={`${month.month}月${day}日${entry.has_me ? ` ${entry.manual ? '手動' : ''}自分のシフト ${entry.my_shift_time || '未定'}〜${entry.my_shift_end_time || '未定'}` : ` 出勤${otherCount}人`}`} aria-current={date === todayString ? 'date' : undefined} onClick={() => onDay(date)} onFocus={() => void app.prefetch(dayDescriptor(date))} onPointerEnter={() => void app.prefetch(dayDescriptor(date))}>
+          return <button type="button" key={date} className={`calendar-day${entry.manual ? ' manual-day' : ''}${entry.has_me ? ' has-my-shift' : ''}${dayClass}`} aria-label={`${month.month}月${day}日${entry.has_me ? ` ${entry.manual ? '手動' : ''}自分のシフト ${entry.my_shift_time || '未定'}〜${entry.my_shift_end_time || '未定'}` : ` 出勤${otherCount}人`}`} aria-current={date === todayString ? 'date' : undefined} onClick={() => onDay(date)} onFocus={() => void app.prefetch(dayDescriptor(date))} onPointerEnter={() => void app.prefetch(dayDescriptor(date))}>
             <span className="date-num">{day}</span>{entry.has_me ? <span className="shift-badge mine"><span className="shift-t">{entry.my_shift_time || ''}</span><span className="shift-sep">~</span><span className="shift-t">{entry.my_shift_end_time || ''}</span></span> : otherCount > 0 ? <span className="shift-badge other">{otherCount}人</span> : null}
           </button>;
         })}</div>}

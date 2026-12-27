@@ -473,3 +473,58 @@ describe('session and input boundaries', () => {
     expect(validDate('2028-02-29')).toBe(true); expect(validDate('2026-02-29')).toBe(false); expect(validDate('<script>')).toBe(false);
   });
 });
+
+it('keeps requested results isolated during rapid toggles, month changes and logout', async () => {
+  const f = fixture();
+  await f.app.ensureSession();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const original = f.fetcher.getMockImplementation()!;
+  f.fetcher.mockImplementation(async (url, options) => {
+    const response = await original(url, options);
+    if (!String(url).includes('requested-shifts')) return response;
+    await gate;
+    response.headers.set('X-Shift-Revision', 'requested-only');
+    return new Response(JSON.stringify({
+      '2026-11-01': { status: 'work', shifts: [{ start: '18:30', end: '24:00' }] },
+      '2026-11-02': { status: 'off', shifts: [] },
+      '2026-11-03': { status: 'unsubmitted', shifts: [] },
+      '2026-11-04': { status: 'unavailable', shifts: [] },
+      '2026-11-05': { status: 'missing', shifts: [] },
+      '2026-12-01': { status: 'work', shifts: [{ start: '09:00', end: '17:00' }] },
+    }), { headers: response.headers });
+  });
+  const { container } = render(<App app={f.app} />, { wrapper: f.wrapper });
+  await advance();
+  const confirmed = screen.getByText('確定'), requested = screen.getByText('希望');
+  expect(confirmed.getAttribute('aria-pressed')).toBe('true');
+  expect(f.count('requested-shifts')).toBe(0);
+  fireEvent.click(requested);
+  await advance();
+  fireEvent.click(confirmed);
+  release();
+  await advance();
+  expect(screen.queryByText('18:30')).toBeNull();
+  expect(container.querySelector('button.calendar-day')).toBeTruthy();
+  fireEvent.click(requested);
+  await advance();
+  expect(container.querySelector('button.calendar-day')).toBeNull();
+  expect(container.querySelector('.add-shift')).toBeNull();
+  for (const text of ['18:30', '24:00', '休み', '未提出', '対象外', 'データなし']) expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getAllByText('取得失敗').length).toBeGreaterThan(0);
+  expect(f.count('requested-shifts')).toBe(1);
+  expect(f.app.cache.peek('calendar:2026-11')?.invalid).toBe(false);
+  fireEvent.click(container.querySelector('#calendarPage [aria-label="次月"]')!);
+  await advance(550);
+  expect(requested.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('09:00')).toBeTruthy();
+  expect(screen.queryByText('18:30')).toBeNull();
+  expect(f.count('calendar?year=2026&month=12')).toBe(0);
+  expect(f.count('/api/shifts')).toBe(0);
+  fireEvent.click(confirmed);
+  await advance();
+  expect(f.count('calendar?year=2026&month=12')).toBe(1);
+  expect(f.app.requestedCache.entries.size).toBe(2);
+  f.app.end(false);
+  expect(f.app.requestedCache.entries.size).toBe(0);
+});
