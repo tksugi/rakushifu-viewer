@@ -1,7 +1,7 @@
-import { AppData, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel, duration } from './data';
+import { AppData, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
-import type { CalendarData, RequestedData, Month, Person, PayData, Settings } from './types';
+import type { CalendarData, RequestedData, Month, Person, PayData, PayTotals, Settings } from './types';
 
 interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
 const requestLabels = { off: '休み', unavailable: '対象外', error: '取得失敗' };
@@ -77,28 +77,58 @@ export function SearchPage({ app, month, onMonthChange = () => {}, active, searc
   </section>;
 }
 
+const payStatus = { ...requestLabels, unsubmitted: '未提出', missing: 'データなし' };
+const yen = (amount: number) => amount.toLocaleString('ja-JP') + '円';
+const hours = (minutes: number) => Math.floor(minutes / 60) + '時間' + (minutes % 60 ? minutes % 60 + '分' : '');
+
+function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => void }) {
+  const { rate, requested } = data;
+  const desired = requested && 'work_days' in requested ? requested : null;
+  const partial = desired?.status === 'partial';
+  const confirmedAmount = rate ? yen(data.estimated_yen) : '時給未設定';
+  const requestedAmount = !requested ? '—' : !('work_days' in requested) ? payStatus[requested.status]
+    : rate && requested.estimated_yen !== null ? yen(requested.estimated_yen) : '時給未設定';
+  const longest = Math.max(confirmedAmount.length, requestedAmount.length);
+  const row = (label: string, format: (totals: PayTotals) => string) =>
+    <tr><th scope="row">{label}</th><td>{format(data)}</td><td>{desired ? format(desired) : '—'}</td></tr>;
+
+  return <div aria-live="polite" className="pay-summary">
+    <div className="pay-total" style={{ fontSize: `min(2rem, ${Math.min(7.8, 67 / longest)}cqi)` }}>
+      <div><span>確定シフト</span><strong className={rate ? '' : 'pay-status'}>{confirmedAmount}</strong></div>
+      <div><span>希望シフト{partial && <small>一部期間</small>}</span>
+        <strong className={rate && desired ? '' : 'pay-status'}>{requestedAmount}</strong></div>
+    </div>
+    <h2 id="pay-details">勤務内訳</h2>
+    <table aria-labelledby="pay-details">
+      <thead><tr><th scope="col">項目</th><th scope="col">確定</th><th scope="col">{partial ? '希望（一部）' : '希望'}</th></tr></thead>
+      <tbody>
+        {row('出勤日数', t => t.work_days == null ? '—' : t.work_days + '日')}
+        {data.shift_count !== data.work_days && row('シフト件数', t => t.shift_count + '件')}
+        {row('予定時間', t => hours(t.scheduled_minutes))}
+        {row('休憩時間', t => hours(t.break_minutes))}
+        {row('実働時間', t => hours(t.worked_minutes))}
+        {row('深夜時間', t => hours(t.night_minutes))}
+        {rate?.holiday && row('休日勤務', t => hours(t.holiday_minutes))}
+      </tbody>
+    </table>
+    <button type="button" className="pay-settings" onClick={onOpenWages}>
+      <span>{rate ? '時給設定' : '時給を設定する'}</span>
+      {rate && <strong>{yen(rate.wage)}</strong>}<Icon name="chevron-right" />
+    </button>
+    {rate && <p className="pay-rate">深夜割増率 {rate.bonus}%{rate.holiday && <>　休日時給 {yen(rate.wage + rate.holiday.amount)}</>}</p>}
+  </div>;
+}
+
 export function PayPage({ app, month, onMonthChange = () => {}, active, settings, onOpenWages }: MonthProps & { app: AppData; active: boolean; settings: Settings; onOpenWages: () => void }) {
   const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active);
-  const data = query.value;
-  const rate = data?.rate;
-  const yen = (amount: number) => amount.toLocaleString('ja-JP') + '円';
   return <section className="pay-page" aria-label="勤務時間と給与の概算">
     <div className="mobile-calendar-overview page-month-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="給与の対象月" /></div>
     <div className="pay-page-content">
-      <Result state={query} label="計算中…">{data && <div aria-live="polite">
-        <div className="pay-total"><span>給与の概算</span><strong>{rate ? yen(data.estimated_yen) : '時給未設定'}</strong></div>
-        {!rate && <button type="button" className="pay-set-wage" onClick={onOpenWages}>時給を設定する</button>}
-        {[['シフト', data.shift_count + '件'], ['予定時間', duration(data.scheduled_minutes)], ['休憩', duration(data.break_minutes)],
-          ['実働時間', duration(data.worked_minutes)], ['深夜時間', duration(data.night_minutes)]].map(([label, value]) =>
-          <div className="pay-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-        {rate?.holiday && <div className="pay-row"><span>休日勤務</span><strong>{duration(data.holiday_minutes)}</strong></div>}
-        {rate && <>
-          <div className="pay-row"><span>通常時給</span><strong>{yen(rate.wage)}</strong></div>
-          {rate.holiday && <div className="pay-row"><span>休日時給</span><strong>{yen(rate.wage + rate.holiday.amount)}</strong></div>}
-          <div className="pay-row"><span>深夜割増率</span><strong>{rate.bonus}%</strong></div>
-        </>}
-      </div>}</Result>
-      <p className="pay-note">{app.prefix ? '架空のシフトと休憩時刻' : 'シフトと休憩時刻'}から計算した概算です。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
+      <Result state={query} label="計算中…">{query.value && <PaySummary data={query.value} onOpenWages={onOpenWages} />}</Result>
+      <div className="pay-note">
+        <p>希望分は予定が6時間超〜8時間未満なら45分、8時間以上なら60分の休憩を仮定します。勤務の中央に置き、22時までに終わるよう前倒しします。収まらない場合は中央に置き、深夜の休憩分も控除します。</p>
+        <p>{app.prefix && '架空の'}予定に基づく概算で、実際の支給額とは異なる場合があります。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
+      </div>
     </div>
   </section>;
 }

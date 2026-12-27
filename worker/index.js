@@ -295,19 +295,41 @@ async function route(request, env, objects) {
     const store = await manualStore(objects, session.viewer, q);
     q.manual = await store.read();
   }
-  const result = sample
+  const readMonth = (query) => sample
     ? {
-        body: execute(JSON.stringify(q), '', JSON.stringify(sampleViewer)),
+        body: execute(JSON.stringify(query), '', JSON.stringify(sampleViewer)),
         fetched: window,
-        revision: [requested ? 'sample-requested' : 'sample', q.year, q.month, window].join('-'),
+        revision: [query.op === 'requested-shifts' ? 'sample-requested' : 'sample', q.year, q.month, window].join('-'),
       }
-    : await session.stub.query(q);
+    : session.stub.query(query);
+  const result = await readMonth(q);
   if (result.status === 401) return clear(unauthorized());
   if (!result.body) return error(502, 'らくしふからシフトを取得できません');
+
+  const dependencies = {};
+  if (q.include_requested) {
+    const days = await readMonth({ op: 'requested-shifts', year: q.year, month: q.month });
+    if (days.status === 401) return clear(unauthorized());
+    const estimate = days.body && execute(
+      JSON.stringify({ ...q, op: 'requested-pay', manual: undefined }),
+      days.body,
+      JSON.stringify(sample ? sampleViewer : session.viewer),
+    );
+    result.body = JSON.stringify({
+      ...JSON.parse(result.body),
+      requested: estimate ? JSON.parse(estimate) : { status: 'error', estimated_yen: null },
+    });
+    result.expires = Math.min(result.fetched + 120, estimate ? days.expires ?? days.fetched + 120 : now() + 30);
+    if (estimate) {
+      dependencies['X-Requested-Revision'] = days.revision;
+      dependencies['X-Requested-Fetched-At'] = String(days.fetched);
+    }
+  }
   return new Response(result.body, {
     status: q.op === 'detail' && JSON.parse(result.body).error ? 404 : 200,
     headers: {
       'Content-Type': 'application/json',
+      ...dependencies,
       'X-App-Scope': scope,
       'X-Shift-Revision': [result.revision, ...Object.values(q.manual ?? {}).map(row => row.version)].join('-'),
       'X-Shift-Fetched-At': String(result.fetched),

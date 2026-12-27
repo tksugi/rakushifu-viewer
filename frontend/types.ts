@@ -18,7 +18,16 @@ export interface Worker { manual_version?: string; user_id: number; name: string
 export interface DayData { workers: Worker[]; has_my_shift: boolean; count: number }
 export interface Schedule { date: string; date_display: string; day_of_week: string; time: string; rest_times: string[]; duration_minutes: number }
 export interface StaffData { user_id: number; name: string; employee_code: string | null; birthday: string | null; age: number | null; total_work_minutes: number; schedules: Schedule[] }
-export interface PayData { rate: Rate | null; holiday_minutes: number; user_id: number; estimated_yen: number; shift_count: number; scheduled_minutes: number; break_minutes: number; worked_minutes: number; night_minutes: number }
+export interface PayTotals {
+  work_days: number; shift_count: number; scheduled_minutes: number; break_minutes: number;
+  worked_minutes: number; night_minutes: number; holiday_minutes: number;
+}
+export type RequestedPay =
+  | (PayTotals & { status: 'available' | 'partial'; estimated_yen: number | null })
+  | { status: 'unsubmitted' | 'unavailable' | 'missing' | 'error'; estimated_yen: null };
+export interface PayData extends PayTotals {
+  rate: Rate | null; user_id: number; estimated_yen: number; requested?: RequestedPay;
+}
 export interface Descriptor { key: string; month: string; url: string; options?: RequestInit }
 export interface Entry<T = unknown> { data: T; month: string; revision: string; fetchedAt: number; expiresAt: number; invalid: boolean }
 export interface DataCache {
@@ -29,5 +38,5 @@ export interface DataCache {
   clear(): void;
 }
 declare global {
-  var ViewDataCache: new (fetcher: (url: string, options?: RequestInit) => Promise<Response>, options?: { onSessionChanged?: () => void }) => DataCache;
+  var ViewDataCache: new (fetcher: (url: string, options?: RequestInit) => Promise<Response>, options?: { onSessionChanged?: () => void; requestedCache?: DataCache }) => DataCache;
 }

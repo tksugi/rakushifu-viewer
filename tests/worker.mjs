@@ -394,7 +394,10 @@ test('legacy JSON session and independently signed HS256 claims survive the migr
   assert.equal((await get(session, signed({}, 'refresh+jwt'))).status, 401);
 });
 
-test('private daily overrides survive logout, replace payroll, and delete safely', async () => {
+test('private daily overrides survive logout, replace payroll, and delete safely', async t => {
+  t.after(() => { typedHandler = undefined; });
+  typedHandler = url => Response.json({ results: url.pathname.endsWith('user_submit_terms')
+    ? [term('2031-01-01', '2031-01-31')] : [{ ...work, date: '2031-01-01' }] });
   let cookie = pair(await signIn('manual-test'));
   let scope = (await (await get(session, cookie)).json()).scope;
   const date = '2031-01-01';
@@ -428,7 +431,19 @@ test('private daily overrides survive logout, replace payroll, and delete safely
     year: 2031, month: 1, hourly_wage: 1000, night_bonus_percent: 25,
   });
   assert.equal((await pay.json()).estimated_yen, 8000);
+  const combined = () => get('/api/pay/estimate', cookie, {
+    year: 2031, month: 1, hourly_wage: 1000, night_bonus_percent: 25, include_requested: true,
+  });
+  const before = await combined();
+  const dataBefore = await before.json();
+  assert.equal(dataBefore.estimated_yen, 8000);
+  assert.equal(dataBefore.requested.estimated_yen, 6000);
   assert.equal(await write('PUT', {date, start:'22:00', end:'02:00', rests:[['00:00','00:30']], version}), 200);
+  const after = await combined();
+  assert.notEqual(after.headers.get('x-shift-revision'), before.headers.get('x-shift-revision'));
+  const dataAfter = await after.json();
+  assert.equal(dataAfter.estimated_yen, 4375);
+  assert.deepEqual(dataAfter.requested, dataBefore.requested);
   assert.equal(await write('DELETE', {date, version}), 409);
   const updated = (await (await get(day, cookie)).json()).workers[0];
   assert.equal(updated.time, '22:00 - 26:00');
@@ -558,6 +573,18 @@ test('requested shifts use the exact submitted ranges and independent session ca
     year: 2027, month: 2, hourly_wage: 1000, night_bonus_percent: 25,
   });
   assert.equal((await pay.json()).estimated_yen, 5000);
+  const input = { year: 2027, month: 2, hourly_wage: 1000, night_bonus_percent: 25 };
+  const both = await get('/api/pay/estimate', cookie, { ...input, include_requested: true, user_id: 2 });
+  assert.equal(both.headers.get('x-requested-revision'), rev(a));
+  assert.equal(rev(both), rev(confirmed));
+  const { requested: desired, work_days, ...legacy } = await both.json();
+  assert.deepEqual(legacy, await (await get('/api/pay/estimate', cookie, input)).json());
+  assert.equal(work_days, 1);
+  assert.deepEqual(desired, {
+    status:'available', estimated_yen:108000, shift_count:18, work_days:18, scheduled_minutes:5940,
+    worked_minutes:5940, night_minutes:2160, holiday_minutes:0, break_minutes:0,
+  });
+  assert.equal(paths.length, 3);
   const other = pair(await signIn('requests-other'));
   assert.notEqual(rev(a), rev(await get(requested, other)));
   assert.equal(paths.length, 6);
@@ -570,6 +597,12 @@ test('invalid terms, partial failure, and expired upstream credentials stay dist
   t.after(() => { typedHandler = undefined; });
   typedHandler = () => Response.json({ results: [term('2027-02-29', '2027-03-01')] });
   assert.equal((await get(requested, cookie)).status, 502);
+  const combined = (month) => get('/api/pay/estimate', cookie, {
+    year: 2027, month, hourly_wage: 1000, night_bonus_percent: 25, include_requested: true,
+  });
+  const failed = await (await combined(2)).json();
+  assert.equal(failed.estimated_yen, 5000);
+  assert.deepEqual(failed.requested, { status:'error', estimated_yen:null });
   typedHandler = url => {
     if (url.pathname.endsWith('/user_submit_terms'))
       return Response.json({ results: [...february, term('2027-03-01', '2027-03-02')] });
@@ -584,6 +617,12 @@ test('invalid terms, partial failure, and expired upstream credentials stay dist
   assert.equal(days['2027-02-02'].status, 'missing');
   assert.equal(days['2027-02-16'].status, 'error');
   assert.ok(Number(partial.headers.get('x-shift-remaining-seconds')) <= 30);
+  const pay = await combined(2);
+  assert.ok(Number(pay.headers.get('x-shift-remaining-seconds')) <= 30);
+  const summary = (await pay.json()).requested;
+  assert.equal(summary.status, 'partial');
+  assert.equal(summary.estimated_yen, 6000);
+  assert.equal((await combined(3)).status, 401);
   assert.equal((await get(requested.replace('month=2', 'month=3'), cookie)).status, 401);
   assert.equal((await get(session, cookie)).status, 401);
 });
@@ -615,7 +654,8 @@ test('cross-year requests share a period, and a late response cannot restore log
       assert.equal(url.searchParams.get('end_date'), '2027-01-04');
       await new Promise(resolve => setTimeout(resolve, 50));
       return Response.json({ results: [
-        { ...work, date: '2026-12-31' }, { ...work, date: '2027-01-01', off: true },
+        { ...work, date: '2026-12-31', start_hour:22, start_minute:0, end_hour:2 },
+        { ...work, date: '2027-01-01', off: true },
       ] });
     }
     notify();
@@ -626,10 +666,63 @@ test('cross-year requests share a period, and a late response cannot restore log
   assert.equal((await dec.json())['2026-12-31'].status, 'work');
   assert.equal((await jan.json())['2027-01-01'].status, 'off');
   assert.equal(count, 1);
-  const response = get(requested, cookie);
+  const payMonth = (year,month) => get('/api/pay/estimate', cookie, {
+    year, month, include_requested:true, hourly_wage:1000, night_bonus_percent:25,
+  });
+  assert.equal((await (await payMonth(2026,12)).json()).requested.estimated_yen,5000);
+  assert.equal((await (await payMonth(2027,1)).json()).requested.estimated_yen,0);
+  assert.equal(count, 1);
+  const response = payMonth(2027,2);
   await fetching;
+  const calendar = get(requested, cookie);
   await get('/logout', cookie, {});
   release();
   assert.equal((await response).status, 401);
+  assert.equal((await calendar).status, 401);
   assert.equal((await get(january, cookie)).status, 401);
+});
+
+test('pay and calendar share submitted periods and distinguish no work from no data', async t => {
+  const cookie = pair(await signIn('pay-days'));
+  let requests = 0;
+  t.after(() => { typedHandler = undefined; });
+  typedHandler = url => {
+    requests++;
+    if (url.pathname.endsWith('user_submit_terms')) return Response.json({ results: [
+      term('2027-01-01','2027-01-31',false), ...february, term('2027-03-01','2027-03-31'),
+    ] });
+    const date = url.searchParams.get('start_date');
+    return Response.json({ results: date.startsWith('2027-02') ? [{ ...work, date, off:true }] : [] });
+  };
+  const pay = month => get('/api/pay/estimate', cookie, {
+    year:2027, month, hourly_wage:1000, night_bonus_percent:25, include_requested:true,
+  });
+  const [a,b,calendar] = await Promise.all([pay(2),pay(2),get(requested,cookie)]);
+  for (const r of [a,b]) {
+    assert.equal(r.headers.get('x-requested-revision'),calendar.headers.get('x-shift-revision'));
+    assert.equal((await r.json()).requested.estimated_yen,0);
+  }
+  assert.equal(requests,3);
+  for (const [month,status] of [[1,'unsubmitted'],[3,'missing'],[4,'unavailable']]) {
+    assert.deepEqual((await (await pay(month)).json()).requested,{status,estimated_yen:null});
+  }
+  assert.equal(requests,4);
+});
+
+test('sample pay uses both schedules and the selected month rate without external calls', async () => {
+  const before = calls;
+  const base = { start:null, wage:1200, bonus:25, holiday:null };
+  const estimate = async rates => (await (await get('/sample/api/pay/estimate','',{
+    year:2027,month:2,saved:true,include_requested:true,rates,
+  })).json());
+  const unset = await estimate([]);
+  assert.equal(unset.rate,null);
+  assert.equal(unset.requested.estimated_yen,null);
+  const first = await estimate([base]);
+  const second = await estimate([base,{...base,start:'2027-02-01',wage:2400}]);
+  assert.equal(first.estimated_yen,88350);
+  assert.equal(first.requested.estimated_yen,137400);
+  assert.equal(second.estimated_yen,first.estimated_yen*2);
+  assert.equal(second.requested.estimated_yen,first.requested.estimated_yen*2);
+  assert.equal(calls,before);
 });

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarPage, SearchPage, PayPage } from './pages';
 import { Details } from './Details';
 import type { Selection } from './Details';
-import { dateParts, AppData, calendarDescriptor, searchDescriptor, payDescriptor, defaultSettings, moveMonth, validMonth } from './data';
+import { dateParts, AppData, calendarDescriptor, searchDescriptor, defaultSettings, moveMonth, validMonth } from './data';
 import { Icon } from './ui';
 import { publishSessionChange } from './session-events';
 import type { Month, Settings } from './types';
@@ -69,8 +69,6 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         await app.client.fetchQuery(app.options(calendarDescriptor(month)));
         if (canceled || document.hidden || app.ended) return;
         await app.prefetch(searchDescriptor(month, ''));
-        if (canceled || document.hidden || app.ended) return;
-        await app.prefetch(payDescriptor(month, settings, !!app.prefix));
         for (const delta of [1, -1]) {
           if (canceled || document.hidden || app.ended) return;
           const adjacent = moveMonth(month, delta);

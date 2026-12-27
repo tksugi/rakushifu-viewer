@@ -140,7 +140,7 @@ export class SessionObject extends DurableObject {
         await this.remove();
         return { status: 401 };
       }
-      return { status: 502 };
+      return { status: await this.#read() ? 502 : 401 };
     }
     // Logout or expiry may have interleaved with the upstream fetch.
     const current = await this.#read();

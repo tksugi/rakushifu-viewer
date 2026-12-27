@@ -156,8 +156,11 @@ describe('React refresh and cache integration', () => {
     render(<SessionGate app={f.app} />, { wrapper: f.wrapper }); await advance();
     expect(screen.getByRole('alert').textContent).toContain('認証状態'); expect(f.count('/api/pay/estimate')).toBe(0);
     f.state.sessionStatus = 200; await advance(31000); await advance(1000);
+    expect(f.count('/api/pay/estimate')).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: '給与の概算を表示' }));
+    await advance();
     const request = f.requests.find(r => r.url.endsWith('/api/pay/estimate'));
-    expect(JSON.parse(String(request?.options?.body))).toEqual({ ...month, saved: true });
+    expect(JSON.parse(String(request?.options?.body))).toEqual({ ...month, saved: true, include_requested: true });
     expect(localStorage.getItem('pay-settings-1')).toBeNull();
   });
   it('401 clears private queries, aborts initialization, and never retries', async () => {
@@ -529,4 +532,24 @@ it('keeps requested results isolated during rapid toggles, month changes and log
   expect(f.app.requestedCache.entries.size).toBe(2);
   f.app.end(false);
   expect(f.app.requestedCache.entries.size).toBe(0);
+});
+
+it.each([
+  ['error', '取得失敗'], ['unsubmitted', '未提出'], ['missing', 'データなし'],
+  ['unavailable', '対象外'], ['partial', '一部期間'], ['available', '0円'],
+])('keeps confirmed pay visible for requested status %s', async (status, label) => {
+  const f = fixture();
+  await f.app.ensureSession();
+  const rate = { start:null, wage:1200, bonus:25, holiday:null };
+  const requested = ['available','partial'].includes(status)
+    ? { ...pay, work_days:0, shift_count:0, scheduled_minutes:0, worked_minutes:0, break_minutes:0, status, estimated_yen:0 }
+    : { status, estimated_yen:null };
+  f.fetcher.mockResolvedValueOnce(Response.json({ ...pay, work_days:1, rate, requested }, {
+    headers: { 'X-App-Scope':f.state.scope, 'X-Shift-Revision':'r1', 'X-Shift-Remaining-Seconds':'120' },
+  }));
+  render(<PayPage app={f.app} month={month} active settings={defaultSettings} onOpenWages={vi.fn()} />, { wrapper:f.wrapper });
+  await advance();
+  expect(screen.getByText('1,300円')).toBeTruthy();
+  expect(screen.getByText(label)).toBeTruthy();
+  expect(!!screen.queryByText('0円')).toBe(requested.estimated_yen === 0);
 });

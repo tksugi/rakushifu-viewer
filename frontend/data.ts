@@ -28,11 +28,11 @@ export const dayDescriptor = (date: string): Descriptor => ({ key: `day:${date}`
 export const defaultSettings: Settings = { version: null, rates: [] };
 export function payDescriptor(m: Month, settings: Settings, sample = false): Descriptor {
   return {
-    key: `pay:${monthKey(m)}:${settings.version ?? 'initial'}`,
+    key: `pay:requested:${monthKey(m)}:${settings.version ?? 'initial'}`,
     month: monthKey(m), url: '/api/pay/estimate',
     options: {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...m, saved: true, rates: sample ? settings.rates : undefined }),
+      body: JSON.stringify({ ...m, saved: true, include_requested: true, rates: sample ? settings.rates : undefined }),
     },
   };
 }
@@ -53,9 +53,12 @@ export class AppData {
   private refresh: Promise<void> | null = null;
   private refreshController: AbortController | null = null;
   constructor(readonly prefix: string, private onEnd: (redirect: boolean) => void, private fetcher: typeof fetch = (...args) => fetch(...args)) {
-    const createCache = () => new globalThis.ViewDataCache((url, options) => this.request(url, options), { onSessionChanged: () => this.end() });
-    this.cache = createCache();
+    const createCache = (requestedCache?: DataCache) => new globalThis.ViewDataCache(
+      (url, options) => this.request(url, options),
+      { onSessionChanged: () => this.end(), requestedCache },
+    );
     this.requestedCache = createCache();
+    this.cache = createCache(this.requestedCache);
     this.client.getQueryCache().subscribe(event => {
       if (event.type === 'removed') this.failures.delete(String(event.query.queryKey[1]));
     });

@@ -4,8 +4,10 @@
 
     class ViewDataCache {
         constructor(fetcher, { now = () => Date.now(), maxMonths = 3, maxEntries = 100,
-            onSessionChanged = () => {} } = {}) {
+            requestedCache, onSessionChanged = () => {} } = {}) {
             this.fetcher = fetcher;
+            this.requestedCache = requestedCache;
+            if (requestedCache) requestedCache.confirmedCache = this;
             this.now = now;
             this.maxMonths = maxMonths;
             this.maxEntries = maxEntries;
@@ -43,6 +45,25 @@
             return entry && !entry.invalid && entry.expiresAt > this.now();
         }
 
+        // Compare only the requested dependency. A new request must never evict
+        // the confirmed calendar, or an unrelated month's payroll.
+        checkRequested(month, revision, fetchedAt) {
+            const confirmed = this.confirmedCache || this;
+            const requested = this.requestedCache || this;
+            const previous = requested.revisions.get(month);
+            const affected = [...confirmed.entries.values()].filter(entry =>
+                entry.month === month && entry.requestedRevision !== undefined &&
+                entry.requestedRevision !== revision);
+            if ((previous && previous.revision !== revision && previous.fetchedAt > fetchedAt) ||
+                affected.some(entry => entry.requestedFetchedAt > fetchedAt)) {
+                throw new Error('Discarded older requested response');
+            }
+            for (const entry of affected) entry.invalid = true;
+            for (const entry of requested.entries.values()) {
+                if (entry.month === month && entry.revision !== revision) entry.invalid = true;
+            }
+        }
+
         async get({ key, month, url, options }) {
             const entry = this.peek(key);
             if (this.fresh(entry)) return entry;
@@ -75,6 +96,12 @@
                 if (previous && previous.revision !== revision && previous.fetchedAt > fetchedAt) {
                     throw new Error('Discarded older month response');
                 }
+                const requestedRevision = response.headers.get('X-Requested-Revision');
+                const requestedFetchedAt = Number(response.headers.get('X-Requested-Fetched-At')) * 1000;
+                if (this.confirmedCache) this.checkRequested(month, revision, fetchedAt);
+                if (this.requestedCache && requestedRevision) {
+                    this.checkRequested(month, requestedRevision, requestedFetchedAt);
+                }
                 if (previous && previous.revision !== revision) {
                     for (const cached of this.entries.values()) {
                         if (cached.month === month) cached.invalid = true;
@@ -84,6 +111,10 @@
                     // Subtract the whole request time to avoid extending upstream freshness.
                     expiresAt: this.now() + Math.max(0, remaining * 1000 - (this.now() - started)),
                     invalid: false };
+                if (this.requestedCache && data?.requested) {
+                    saved.requestedRevision = requestedRevision ?? null;
+                    saved.requestedFetchedAt = requestedFetchedAt || 0;
+                }
                 this.revisions.set(month, { revision, fetchedAt });
                 this.entries.delete(key);
                 this.entries.set(key, saved);
