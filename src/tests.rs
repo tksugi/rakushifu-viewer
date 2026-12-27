@@ -145,7 +145,7 @@ fn holiday_uses_shift_day_once_and_includes_allowance_in_night_rate() {
 }
 
 #[test]
-fn requested_leap_day_keeps_multiple_intervals_and_filters_private_rows() {
+fn requested_leap_day_keeps_one_interval_and_filters_private_rows() {
     let first = NaiveDate::from_ymd_opt(2028, 2, 1).unwrap();
     let rows = json!([
         {"user_id":1,"date":"2028-02-29","off":false,"start_hour":23,"start_minute":0,"end_hour":1,"end_minute":15},
@@ -170,7 +170,7 @@ fn requested_leap_day_keeps_multiple_intervals_and_filters_private_rows() {
     assert_eq!(
         days["2028-02-29"],
         json!({"status":"work","shifts":[
-            {"start":"00:00","end":"07:00"},{"start":"23:00","end":"25:15"}
+            {"start":"23:00","end":"25:15"}
         ]})
     );
 }

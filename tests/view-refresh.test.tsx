@@ -510,7 +510,9 @@ it('keeps requested results isolated during rapid toggles, month changes and log
   await advance();
   expect(container.querySelector('button.calendar-day')).toBeNull();
   expect(container.querySelector('.add-shift')).toBeNull();
-  for (const text of ['18:30', '24:00', '休み', '未提出', '対象外', 'データなし']) expect(screen.getByText(text)).toBeTruthy();
+  for (const text of ['18:30', '24:00', '休み', '対象外']) expect(screen.getByText(text)).toBeTruthy();
+  expect(container.querySelector('.requested-day.unsubmitted')?.textContent).toBe('3');
+  expect(container.querySelector('.requested-day.missing')?.textContent).toBe('5');
   expect(screen.getAllByText('取得失敗').length).toBeGreaterThan(0);
   expect(f.count('requested-shifts')).toBe(1);
   expect(f.app.cache.peek('calendar:2026-11')?.invalid).toBe(false);

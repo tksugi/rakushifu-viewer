@@ -994,11 +994,12 @@ body {
 
 @media (max-width: 759px) {
     .app-header { display: none; }
-    .calendar-sidebar { display: none; }
+    .calendar-sidebar { margin-bottom: 10px; }
+    .calendar-sidebar .month-panel { display: none; }
     .page-shell { padding-top: 12px; }
     .mobile-calendar-overview {
         display: block;
-        width: calc(100vw - 24px);
+        width: min(100%, 100vw - 24px);
         max-width: 536px;
         margin: 0 auto;
     }
@@ -1027,7 +1028,7 @@ body {
         min-width: 0;
         display: flex;
         flex-direction: column;
-        gap: 18px;
+        gap: 16px;
     }
     .month-panel {
         width: 100%;
@@ -1063,19 +1064,6 @@ body {
 @media (min-width: 760px) and (max-width: 850px) {
     .month-panel { padding: 18px; }
     .month-eyebrow { letter-spacing: .08em; }
-}
-/* Synthetic sample notice stays visible on every tab. */
-.sample-notice {
-    display: grid;
-    gap: 6px;
-    margin-bottom: 20px;
-    padding: 14px 18px;
-    border: 1px solid #c7d2fe;
-    border-radius: 14px;
-    background: #eef2ff;
-    color: #3730a3;
-    font-size: .85rem;
-    line-height: 1.6;
 }
 /* Updates retain the current view; private views are concealed during resume checks. */
 .data-update-status {
@@ -1621,21 +1609,22 @@ body[data-page="login"] #root { width: 100%; max-width: 400px; }
 
 .calendar-mode {
     display: flex;
-    margin: 10px auto 0;
-    max-width: 280px;
-    padding: 4px;
+    margin: 0 auto;
+    width: min(100%, 168px);
+    padding: 3px;
     border-radius: var(--radius-md);
     background: var(--surface);
     box-shadow: var(--shadow-sm);
 }
 .calendar-mode button {
     flex: 1;
-    min-height: 38px;
+    min-height: 32px;
     border: none;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
+    font-size: .85rem;
     font-weight: 600;
     cursor: pointer;
 }

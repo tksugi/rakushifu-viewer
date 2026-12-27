@@ -4,7 +4,7 @@ import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
 import type { CalendarData, RequestedData, Month, Person, PayData, Settings } from './types';
 
 interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
-const requestLabels = { off: '休み', unsubmitted: '未提出', unavailable: '対象外', missing: 'データなし', error: '取得失敗' };
+const requestLabels = { off: '休み', unavailable: '対象外', error: '取得失敗' };
 
 export function CalendarPage({ app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
   const confirmed = useView<CalendarData>(app, calendarDescriptor(month), active && !requested);
@@ -21,16 +21,18 @@ export function CalendarPage({ app, requested, setRequested, month, onMonthChang
   const first = new Date(0); first.setFullYear(month.year, month.month - 1, 1); first.setHours(0, 0, 0, 0);
   const days = new Date(month.year, month.month, 0).getDate();
   return <div className="calendar-layout" id="calendarPage">
-    <div className="calendar-sidebar"><section className="month-panel" aria-label="表示中の月">
-      <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">{requested ? desired.value && summary : 'シフトをひと目で。'}</p></div>
-      <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
-    </section></div>
-    <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
-      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
+    <div className="calendar-sidebar">
       <div className="calendar-mode" role="group" aria-label="シフトの表示切り替え">
         <button type="button" aria-pressed={!requested} onClick={() => setRequested(false)}>確定</button>
         <button type="button" aria-pressed={requested} onClick={() => setRequested(true)}>希望</button>
       </div>
+      <section className="month-panel" aria-label="表示中の月">
+        <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">{requested ? desired.value && summary : 'シフトをひと目で。'}</p></div>
+        <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
+      </section>
+    </div>
+    <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
+      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
       <div className="calendar-header-row">{'日月火水木金土'.split('').map((day, i) => <div key={day} className={`calendar-header${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{day}</div>)}</div>
       <Result state={query}>
         {query.value && <div className="calendar-grid">{Array.from({ length: first.getDay() + days }, (_, index) => {
@@ -42,11 +44,13 @@ export function CalendarPage({ app, requested, setRequested, month, onMonthChang
             const { status, shifts } = desired.value?.[date] ?? { status: 'error', shifts: [] };
             return <div key={date} className={`calendar-day requested-day ${status}${dayClass}`} aria-current={date === todayString ? 'date' : undefined}>
               <span className="date-num">{day}</span>
-              {status === 'work' ? shifts.map(({ start, end }, i) =>
-                <span className="shift-badge mine" key={i}>
-                  <span className="shift-t">{start}</span><span className="shift-sep">〜</span><span className="shift-t">{end}</span>
+              {status === 'work' ? (
+                <span className="shift-badge mine">
+                  <span className="shift-t">{shifts[0].start}</span><span className="shift-sep">〜</span><span className="shift-t">{shifts[0].end}</span>
                 </span>
-              ) : <span className="request-label">{requestLabels[status]}</span>}
+              ) : status === 'unsubmitted' || status === 'missing' ? null : (
+                <span className="request-label">{requestLabels[status]}</span>
+              )}
             </div>;
           }
           const entry = confirmed.value?.[date] ?? { has_me: false, total_count: 0 };

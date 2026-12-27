@@ -46,7 +46,7 @@ pub fn requested(first: NaiveDate) -> V {
         days[day.to_string()] = match day.day() {
             26.. => json!({"status":"unsubmitted","shifts":[]}),
             4 | 12 => {
-                json!({"status":"work","shifts":[{"start":"09:00","end":"12:00"},{"start":"16:00","end":"20:00"}]})
+                json!({"status":"work","shifts":[{"start":"09:00","end":"16:00"}]})
             }
             _ if day.weekday().number_from_monday() > 5 => json!({"status":"off","shifts":[]}),
             _ => json!({"status":"work","shifts":[{"start":"18:30","end":"24:00"}]}),

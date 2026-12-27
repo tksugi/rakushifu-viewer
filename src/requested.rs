@@ -88,22 +88,21 @@ pub fn render(first: NaiveDate, payload: &str, me: i64, store: i64) -> Option<V>
             let Some(day) = days.get_mut(key) else {
                 continue;
             };
+            // Only the first valid request for a date is authoritative.
+            if day["status"] != "missing" {
+                continue;
+            }
             match row["off"].as_bool() {
-                Some(true) if day["status"] == "missing" => day["status"] = json!("off"),
+                Some(true) => day["status"] = json!("off"),
                 Some(false) => {
                     if let Some(shift) = interval(row) {
                         day["status"] = json!("work");
-                        day["shifts"].as_array_mut()?.push(shift);
+                        day["shifts"] = json!([shift]);
                     }
                 }
                 _ => {}
             }
         }
-    }
-    for day in days.values_mut() {
-        day["shifts"]
-            .as_array_mut()?
-            .sort_by(|a, b| a["start"].as_str().cmp(&b["start"].as_str()));
     }
     Some(json!(days))
 }

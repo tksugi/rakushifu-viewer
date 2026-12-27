@@ -115,7 +115,6 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         if (validMonth(next)) setMonth(next);
       }}
     >
-      {app.prefix && <aside className="sample-notice" role="note"><strong>サンプル表示 · すべて架空のデータです</strong><span>60人のスタッフと月ごとのシフトで、カレンダー・検索・給与概算をお試しください。実際のらくしふへの通信は行いません。</span></aside>}
       <div hidden={page !== 'calendar'}><CalendarPage app={app} requested={requested} setRequested={setRequested} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
       <div hidden={page !== 'pay'}><PayPage app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>

@@ -591,7 +591,10 @@ test('invalid terms, partial failure, and expired upstream credentials stay dist
 test('sample requests are synthetic and offline', async () => {
   const before = calls;
   const sample = await get('/sample' + requested);
-  assert.equal((await sample.json())['2027-02-04'].shifts.length, 2);
+  const days = await sample.json();
+  assert.equal(days['2027-02-04'].status, 'work');
+  for (const day of Object.values(days))
+    assert.equal(day.shifts.length, day.status === 'work' ? 1 : 0);
   assert.equal(calls, before);
 });
 

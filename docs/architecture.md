@@ -59,7 +59,7 @@ Docker と本番の両方で同じ WebAssembly と Worker を使用します。
 2. 表示月に重なる提出済み期間ごとに `/typed/api/staff/desired_schedules` を呼びます。引数は期間の `start_date` と `end_date` のみで、締切日は判定に使いません。
 3. 本人の `user_id` と一致する行だけを使い、所属店舗が明示されている場合は現在の所属店舗と照合します。日付は表示月と取得期間の両方に限定します。本人のメモ・IDなどを応答に含めません。
 
-`off` が true の日は `off`、false で有効な時間帯がある日は `work` です。時刻は既存モデルの範囲で整数の時・分を検証し、終了が開始より早いときは24時間を加えます。未提出は `unsubmitted`、期間外は `unavailable`、提出済みで有効な記録がない日は `missing` です。期間一覧の取得失敗は502、個別期間の取得失敗はその期間だけ `error` とします。認証失効時は既存のセッション削除と401応答を優先します。
+`off` が true の日は `off`、false で有効な時間帯がある日は `work` です。時刻は既存モデルの範囲で整数の時・分を検証し、終了が開始より早いときは24時間を加えます。未提出は `unsubmitted`、期間外は `unavailable`、提出済みで有効な記録がない日は `missing` です。画面では `unsubmitted` と `missing` の日は日付だけを表示します。期間一覧の取得失敗は502、個別期間の取得失敗はその期間だけ `error` とします。認証失効時は既存のセッション削除と401応答を優先します。
 
 希望データは確定勤務のモデルや手動登録、給与計算、スタッフ詳細を経由しません。サンプルでは専用の架空データを生成します。
 
@@ -159,7 +159,7 @@ APIはアクセストークンCookieで認証します。リフレッシュト�
 | --- | --- | --- |
 | `GET /api/calendar` | クエリ：`year`、`month` | 日付をキーとした`has_me`、`my_shift_time`、`my_shift_end_time`、`total_count` |
 | `GET /api/shifts` | クエリ：`date` | `date`、`count`、`has_my_shift`、`workers` |
-| `GET /api/requested-shifts` | クエリ：`year`、`month` | 月内の全日付をキーに、`status` と `shifts`（`start`・`end` の配列）を返す |
+| `GET /api/requested-shifts` | クエリ：`year`、`month` | 月内の全日付をキーに、`status` と `shifts`（出勤希望日は最初の有効な時間帯1件、それ以外は空配列）を返す |
 | `GET /api/staff` | クエリ：`year`、`month`、任意の`q`（100文字以下） | 従業員コードの昇順で最大100人の配列（数字は数値順、英数字、未設定の順）。`user_id`、`name`、`employee_code`、`rank`、`has_shift` |
 | `GET /api/staff/<user_id>` | パス：整数のID。クエリ：`year`、`month` | メンバー情報、`schedules`、`total_work_minutes` |
 | `GET /api/pay/settings` | `X-App-Scope` | `version`、`rates` |

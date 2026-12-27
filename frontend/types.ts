@@ -9,10 +9,9 @@ export interface Rate {
 export interface Settings { version: string | null; rates: Rate[] }
 export interface CalendarDay { manual?: boolean; has_me: boolean; total_count: number; my_shift_time?: string; my_shift_end_time?: string }
 export type CalendarData = Record<string, CalendarDay>;
-export interface RequestedDay {
-  status: 'work' | 'off' | 'unsubmitted' | 'unavailable' | 'missing' | 'error';
-  shifts: { start: string; end: string }[];
-}
+export type RequestedDay =
+  | { status: 'work'; shifts: [{ start: string; end: string }] }
+  | { status: 'off' | 'unsubmitted' | 'unavailable' | 'missing' | 'error'; shifts: [] };
 export type RequestedData = Record<string, RequestedDay>;
 export interface Person { user_id: number; name: string; employee_code: string | null; rank: string | null; has_shift: boolean }
 export interface Worker { manual_version?: string; user_id: number; name: string; age: number | null; rank: string | null; time: string; rest_times: string[]; is_me: boolean; is_overlapping: boolean; is_same_end: boolean }
