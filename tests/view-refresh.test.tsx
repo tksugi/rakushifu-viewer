@@ -256,6 +256,7 @@ describe('session and input boundaries', () => {
     expect(mode.closest('.month-track')).toBeNull();
     expect(main.querySelectorAll('#calendarPage .calendar-mode')).toHaveLength(1);
     expect(main.querySelector('.month-preview .calendar-sidebar')).toBeNull();
+    expect(main.querySelector('.month-preview .month-switch-btn')).toBeNull();
     expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toContain('-100px');
     expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年12月のカレンダー');
     expect(main.querySelectorAll('.month-preview button.calendar-day')).toHaveLength(31);
@@ -303,6 +304,7 @@ describe('session and input boundaries', () => {
     render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
     const main = screen.getByRole('main');
     const tabs = screen.getByRole('navigation').querySelectorAll('button');
+    expect(main.querySelector('.month-track .month-switch-btn')).toBeNull();
     expect(Array.from(tabs, tab => tab.textContent)).toEqual(['カレンダー', '給与', 'スタッフ', 'アカウント']);
     function swipe(dx: number, expected: string, dy = 0, target: Element = main.querySelector(':scope > :not([hidden]) .month-track, .account-panel:not([hidden])')!) {
       fireEvent.touchStart(target, { touches: [{ clientX: 160, clientY: 200 }] });
@@ -311,6 +313,7 @@ describe('session and input boundaries', () => {
     }
     swipe(-100, '2026年11月', 0, screen.getByRole('button', { name: '希望' }));
     swipe(-100, '2026年11月', 0, main.querySelector('.month-panel')!);
+    swipe(-100, '2026年11月', 0, main.querySelector('#calendarPage .mobile-month-switcher button')!);
     swipe(-25, '2026年11月');
     swipe(-80, '2026年11月', 150);
     swipe(-100, '2026年12月');
@@ -654,7 +657,7 @@ it('switches to confirmed annual totals, retries incomplete data and opens a mon
   click('年');
   await advance();
   expect(screen.getByText('12,000円')).toBeTruthy();
-  const details = screen.getByRole('heading',{name:'2026年'});
+  const details = screen.getByText('12,000円');
   fireEvent.touchStart(details,{touches:[{clientX:200,clientY:100}]});
   fireEvent.touchEnd(details,{touches:[],changedTouches:[{clientX:50,clientY:100}]});
   expect(screen.getByRole('heading',{name:'2027年'})).toBeTruthy();

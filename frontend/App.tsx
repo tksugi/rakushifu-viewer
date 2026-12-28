@@ -88,7 +88,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   }, []);
   function renderPage(tab: Exclude<Page, 'account'>, value: Month, preview = false): ReactNode {
     const active = !preview && visible && tab === page && !selection;
-    const renderPager = (content: ReactNode) => preview ? content : (
+    const renderPager = (content: ReactNode) => (
       <MonthPager month={value} step={tab === 'pay' && annual ? 12 : 1}
         enabled={active && !adding} onChange={setMonth} preview={next => renderPage(tab, next, true)}>
         {content}
@@ -96,7 +96,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     );
     const props = { app, month: value, onMonthChange: setMonth, active, preview, renderPager };
     if (tab === 'calendar') return <CalendarPage {...props} requested={requested} setRequested={setRequested} onDay={date => select({ kind: 'day', date })} />;
-    if (tab === 'search') return renderPager(<SearchPage {...props} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} />);
+    if (tab === 'search') return <SearchPage {...props} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} />;
     return <PayPage annual={annual} setAnnual={setAnnual} {...props} onOpenWages={openWages} settings={settings} />;
   }
   return <>

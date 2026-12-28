@@ -112,7 +112,7 @@ body {
     padding: 24px 0 0;
 }
 .month-viewport { min-width: 0; overflow-x: clip; }
-.month-track { position: relative; }
+.month-track { position: relative; display: flow-root; }
 .pay-page .month-viewport { margin-inline: -12px; }
 .pay-page .month-track, .pay-page .month-preview { padding-inline: 12px; }
 .month-preview {

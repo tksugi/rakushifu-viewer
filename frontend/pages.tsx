@@ -29,7 +29,7 @@ export function CalendarPage({ preview, renderPager, app, requested, setRequeste
   const days = new Date(month.year, month.month, 0).getDate();
   const calendar = (
     <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
-      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
+      <div className="mobile-calendar-overview"><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
       <div className="calendar-header-row">{'日月火水木金土'.split('').map((day, i) => <div key={day} className={`calendar-header${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{day}</div>)}</div>
       <Result state={query}>
         {query.value && <div className="calendar-grid">{Array.from({ length: first.getDay() + days }, (_, index) => {
@@ -71,20 +71,24 @@ export function CalendarPage({ preview, renderPager, app, requested, setRequeste
         <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
       </section>
     </div>
-    {renderPager ? renderPager(calendar) : calendar}
+    <div>
+      <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /></div>
+      {renderPager ? renderPager(calendar) : calendar}
+    </div>
   </div>;
 }
 
-export function SearchPage({ preview, app, month, onMonthChange = () => {}, active, search, setSearch, onStaff }: MonthProps & { app: AppData; active: boolean; search: string; setSearch: (value: string) => void; onStaff: (id: number, month: Month) => void }) {
-  const inputId = preview ? undefined : 'staffSearchInput';
+export function SearchPage({ preview, renderPager, app, month, onMonthChange = () => {}, active, search, setSearch, onStaff }: MonthProps & { app: AppData; active: boolean; search: string; setSearch: (value: string) => void; onStaff: (id: number, month: Month) => void }) {
   const debounced = useDebounced(search.trim());
   const query = useView<Person[]>(app, searchDescriptor(month, debounced), active);
   const current = debounced === search.trim();
+  const results = <div className="search-results" aria-live="polite">{current ? <Result state={query} label="検索中…">{query.value && (query.value.length ? query.value.map(person => <button key={person.user_id} type="button" className="search-person" onClick={() => onStaff(person.user_id, month)} onFocus={() => void app.prefetch(staffDescriptor(month, person.user_id))} onPointerEnter={() => void app.prefetch(staffDescriptor(month, person.user_id))}><span><strong>{person.name}</strong><small>{person.employee_code || 'コード未設定'}</small></span><Icon name="chevron-right" /></button>) : <Empty>該当するスタッフはいません</Empty>)}</Result> : <Loading label="検索中" />}</div>;
+  if (preview) return results;
   return <section className="search-page" aria-label="スタッフ">
     <div className="mobile-calendar-overview page-month-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="スタッフの表示月" /></div>
     <div className="search-page-content">
-      <label className="field-label" htmlFor={inputId}>名前・従業員コード</label><input className="form-control" id={inputId} type="search" maxLength={100} autoComplete="off" placeholder="スタッフを検索" value={search} onChange={e => setSearch(e.target.value)} />
-      <div className="search-results" aria-live="polite">{current ? <Result state={query} label="検索中…">{query.value && (query.value.length ? query.value.map(person => <button key={person.user_id} type="button" className="search-person" onClick={() => onStaff(person.user_id, month)} onFocus={() => void app.prefetch(staffDescriptor(month, person.user_id))} onPointerEnter={() => void app.prefetch(staffDescriptor(month, person.user_id))}><span><strong>{person.name}</strong><small>{person.employee_code || 'コード未設定'}</small></span><Icon name="chevron-right" /></button>) : <Empty>該当するスタッフはいません</Empty>)}</Result> : <Loading label="検索中" />}</div>
+      <label className="field-label" htmlFor="staffSearchInput">名前・従業員コード</label><input className="form-control" id="staffSearchInput" type="search" maxLength={100} autoComplete="off" placeholder="スタッフを検索" value={search} onChange={e => setSearch(e.target.value)} />
+      {renderPager ? renderPager(results) : results}
     </div>
   </section>;
 }
@@ -194,10 +198,7 @@ export function PayPage({ preview, renderPager, app, month, onMonthChange = () =
     setAnnual(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  const details = <>
-    <div className="mobile-calendar-overview page-month-overview">
-      <MonthSwitcher value={month} onChange={onMonthChange} annual={annual} label={annual ? '給与の対象年' : '給与の対象月'} />
-    </div>
+  const details = (
     <div className="pay-page-content">
       {annual
         ? <AnnualSummary app={app} active={active} month={month} settings={settings} onOpenWages={onOpenWages} onMonthChange={openMonth} />
@@ -207,12 +208,15 @@ export function PayPage({ preview, renderPager, app, month, onMonthChange = () =
         <p>{app.prefix && '架空の'}予定に基づく概算で、実際の支給額とは異なる場合があります。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
       </div>
     </div>
-  </>;
+  );
   if (preview) return details;
   return <section className="pay-page" aria-label="勤務時間と給与の概算">
     <div className="calendar-mode pay-mode" role="group" aria-label="給与の表示単位">
       <button type="button" aria-pressed={!annual} onClick={() => setAnnual(false)}>月</button>
       <button type="button" aria-pressed={annual} onClick={() => setAnnual(true)}>年</button>
+    </div>
+    <div className="mobile-calendar-overview page-month-overview">
+      <MonthSwitcher value={month} onChange={onMonthChange} annual={annual} label={annual ? '給与の対象年' : '給与の対象月'} />
     </div>
     {renderPager ? renderPager(details) : details}
   </section>;
