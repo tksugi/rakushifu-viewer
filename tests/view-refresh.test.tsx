@@ -536,7 +536,7 @@ it('keeps requested results isolated during rapid toggles, month changes and log
 
 it.each([
   ['error', '取得失敗'], ['unsubmitted', '未提出'], ['missing', 'データなし'],
-  ['unavailable', '対象外'], ['partial', '一部期間'], ['available', '0円'],
+  ['unavailable', '対象外'], ['partial', '0円'], ['available', '0円'],
 ])('keeps confirmed pay visible for requested status %s', async (status, label) => {
   const f = fixture();
   await f.app.ensureSession();
@@ -552,4 +552,7 @@ it.each([
   expect(screen.getByText('1,300円')).toBeTruthy();
   expect(screen.getByText(label)).toBeTruthy();
   expect(!!screen.queryByText('0円')).toBe(requested.estimated_yen === 0);
+  expect(screen.getByText('希望シフト')).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: '希望' })).toBeTruthy();
+  expect(screen.queryByText(/一部期間|希望（一部）|深夜割増率/)).toBeNull();
 });

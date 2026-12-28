@@ -84,7 +84,6 @@ const hours = (minutes: number) => Math.floor(minutes / 60) + '時間' + (minute
 function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => void }) {
   const { rate, requested } = data;
   const desired = requested && 'work_days' in requested ? requested : null;
-  const partial = desired?.status === 'partial';
   const confirmedAmount = rate ? yen(data.estimated_yen) : '時給未設定';
   const requestedAmount = !requested ? '—' : !('work_days' in requested) ? payStatus[requested.status]
     : rate && requested.estimated_yen !== null ? yen(requested.estimated_yen) : '時給未設定';
@@ -95,12 +94,12 @@ function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => v
   return <div aria-live="polite" className="pay-summary">
     <div className="pay-total" style={{ fontSize: `min(2rem, ${Math.min(7.8, 67 / longest)}cqi)` }}>
       <div><span>確定シフト</span><strong className={rate ? '' : 'pay-status'}>{confirmedAmount}</strong></div>
-      <div><span>希望シフト{partial && <small>一部期間</small>}</span>
+      <div><span>希望シフト</span>
         <strong className={rate && desired ? '' : 'pay-status'}>{requestedAmount}</strong></div>
     </div>
     <h2 id="pay-details">勤務内訳</h2>
     <table aria-labelledby="pay-details">
-      <thead><tr><th scope="col">項目</th><th scope="col">確定</th><th scope="col">{partial ? '希望（一部）' : '希望'}</th></tr></thead>
+      <thead><tr><th scope="col">項目</th><th scope="col">確定</th><th scope="col">希望</th></tr></thead>
       <tbody>
         {row('出勤日数', t => t.work_days == null ? '—' : t.work_days + '日')}
         {data.shift_count !== data.work_days && row('シフト件数', t => t.shift_count + '件')}
@@ -115,7 +114,7 @@ function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => v
       <span>{rate ? '時給設定' : '時給を設定する'}</span>
       {rate && <strong>{yen(rate.wage)}</strong>}<Icon name="chevron-right" />
     </button>
-    {rate && <p className="pay-rate">深夜割増率 {rate.bonus}%{rate.holiday && <>　休日時給 {yen(rate.wage + rate.holiday.amount)}</>}</p>}
+    {rate?.holiday && <p className="pay-rate">休日時給 {yen(rate.wage + rate.holiday.amount)}</p>}
   </div>;
 }
 
