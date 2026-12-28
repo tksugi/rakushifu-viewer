@@ -257,3 +257,17 @@ fn requested_zero_is_distinct_from_unknown_and_rounding_is_monthly() {
         34
     );
 }
+
+#[test]
+fn annual_total_uses_rounded_months_and_requires_complete_data() {
+    let mut months = vec![json!({"estimated_yen":34}); 12];
+    let total = |rows: &[V]| -> V {
+        serde_json::from_str(&annual_pay(&json!(rows).to_string()).unwrap()).unwrap()
+    };
+    months[0]["estimated_yen"] = json!(0);
+    assert_eq!(total(&months)["estimated_yen"], 374);
+    months[0]["estimated_yen"] = V::Null;
+    assert!(total(&months)["estimated_yen"].is_null());
+    assert_eq!(total(&months)["months"][1]["estimated_yen"], 34);
+    assert!(annual_pay("[]").is_none());
+}

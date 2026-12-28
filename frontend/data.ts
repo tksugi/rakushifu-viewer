@@ -37,12 +37,24 @@ export function payDescriptor(m: Month, settings: Settings, sample = false): Des
   };
 }
 
+export function annualPayDescriptor(year: number, settings: Settings, sample = false): Descriptor {
+  return {
+    key: `annual:${year}:${settings.version ?? 'initial'}`,
+    month: `${year}:${settings.version ?? 'initial'}`, url: '/api/pay/estimate',
+    options: {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ year, saved: true, annual: true, rates: sample ? settings.rates : undefined }),
+    },
+  };
+}
+
 /** The existing, regression-tested cache owns scope, revision, freshness and LRU limits.
  * TanStack Query observes the same entries to drive React views and deduplicate prefetches. */
 export class AppData {
   readonly client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 300000 } } });
   readonly cache: DataCache;
   readonly requestedCache: DataCache;
+  readonly annualCache: DataCache;
   readonly failures = new Map<string, number>();
   info: Session | null = null;
   ended = false;
@@ -57,6 +69,7 @@ export class AppData {
       (url, options) => this.request(url, options),
       { onSessionChanged: () => this.end(), requestedCache },
     );
+    this.annualCache = createCache();
     this.requestedCache = createCache();
     this.cache = createCache(this.requestedCache);
     this.client.getQueryCache().subscribe(event => {
@@ -84,11 +97,12 @@ export class AppData {
     });
     if (!response.ok) throw new ApiError((await response.json()).error || '保存できませんでした');
     const confirmed = { predicate: (query: { queryKey: readonly unknown[] }) =>
-      this.cacheFor(String(query.queryKey[1])) === this.cache };
+      this.cacheFor(String(query.queryKey[1])) !== this.requestedCache };
     await this.client.cancelQueries(confirmed);
     if (this.ended) return;
     this.cache.clear();
-    this.cache.scope = scope;
+    this.annualCache.clear();
+    this.cache.scope = this.annualCache.scope = scope;
     await this.client.invalidateQueries(confirmed);
   }
   private async refreshAccess() {
@@ -121,7 +135,7 @@ export class AppData {
       if (typeof info.scope !== 'string' || !info.scope || !Number.isSafeInteger(info.user_id) || !(info.expires_in === null || Number.isFinite(info.expires_in))) throw new ApiError('認証情報の形式が不正です');
       if (this.info && info.scope !== this.info.scope) { this.end(); throw new ApiError('Session changed'); }
       this.info = info;
-      this.cache.scope = this.requestedCache.scope = info.scope;
+      this.cache.scope = this.annualCache.scope = this.requestedCache.scope = info.scope;
       if (info.expires_in !== null) {
         this.deadline = started + Math.max(0, info.expires_in * 1000);
         this.scheduleExpiry();
@@ -159,12 +173,14 @@ export class AppData {
     this.refreshController?.abort();
     this.cache.clear();
     this.requestedCache.clear();
+    this.annualCache.clear();
     this.failures.clear();
     this.client.clear();
     this.info = null;
     this.onEnd(redirect);
   }
   private cacheFor(key: string) {
+    if (key.startsWith('annual:')) return this.annualCache;
     return key.startsWith('requested:') ? this.requestedCache : this.cache;
   }
   options<T>(descriptor: Descriptor) {

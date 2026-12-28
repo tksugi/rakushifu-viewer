@@ -287,10 +287,23 @@ fn payroll(shifts: &[Shift], q: &V, me: i64) -> Option<V> {
         "break_minutes":duration-work, "worked_minutes":work, "night_minutes":night,
         "holiday_minutes":holiday_work, "estimated_yen":i64::try_from(yen).ok()?
     });
-    if q["include_requested"] == true {
+    if q["include_requested"] == true || q["annual"] == true {
         totals["work_days"] = json!(dates.len());
     }
     Some(totals)
+}
+
+// Each month has already been rounded to whole yen using its own rate.
+#[wasm_bindgen]
+pub fn annual_pay(months: &str) -> Option<String> {
+    let months: Vec<V> = serde_json::from_str(months).ok()?;
+    if months.len() != 12 {
+        return None;
+    }
+    let total = months.iter().try_fold(0_i64, |sum, row| {
+        sum.checked_add(row["estimated_yen"].as_i64()?)
+    });
+    Some(json!({"estimated_yen":total, "months":months}).to_string())
 }
 
 fn first(q: &V) -> Option<NaiveDate> {

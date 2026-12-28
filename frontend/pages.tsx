@@ -1,7 +1,8 @@
-import { AppData, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel } from './data';
+import { useQuery } from '@tanstack/react-query';
+import { AppData, annualPayDescriptor, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
-import type { CalendarData, RequestedData, Month, Person, PayData, PayTotals, Settings } from './types';
+import type { CalendarData, RequestedData, Month, Person, AnnualPay, PayData, PayTotals, Settings } from './types';
 
 interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
 const requestLabels = { off: '休み', unavailable: '対象外', error: '取得失敗' };
@@ -118,14 +119,82 @@ function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => v
   </div>;
 }
 
-export function PayPage({ app, month, onMonthChange = () => {}, active, settings, onOpenWages }: MonthProps & { app: AppData; active: boolean; settings: Settings; onOpenWages: () => void }) {
-  const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active);
+interface PayProps extends MonthProps {
+  app: AppData;
+  active: boolean;
+  settings: Settings;
+  onOpenWages: () => void;
+}
+
+function AnnualSummary({ app, active, month, settings, onOpenWages, onMonthChange }: PayProps) {
+  const { year } = month;
+  const descriptor = annualPayDescriptor(year, settings, !!app.prefix);
+  // Recheck on navigation, without polling all twelve months in the background.
+  const query = useQuery({ ...app.options<AnnualPay>(descriptor), enabled: active && !app.ended });
+  const data = query.data?.data;
+  const unset = data?.months.length === 0;
+  function retry() {
+    const entry = app.annualCache.peek(descriptor.key);
+    if (entry) entry.invalid = true;
+    void query.refetch();
+  }
+
+  return <Result state={{ ...query, value: data }} label="年間の給与を集計中…">
+    {data && <div className="pay-summary">
+      <div className="pay-total annual-total" aria-live="polite">
+        <div><span>確定シフトの年間合計</span>
+          {data.estimated_yen !== null ? <strong>{yen(data.estimated_yen)}</strong>
+            : <strong className="pay-status">{unset ? '時給未設定' : '集計未完了'}</strong>}
+        </div>
+      </div>
+      {!unset && <>
+        <h2 id="annual-details">月別明細</h2>
+        {data.estimated_yen === null && <p className="data-update-status" role="status">
+          取得できなかった月があります。<button type="button" onClick={retry} disabled={query.isFetching}>再試行</button>
+        </p>}
+        <ul className="annual-months" aria-labelledby="annual-details">
+          {data.months.map(row => <li key={row.month}>
+            <button type="button" onClick={() => onMonthChange?.({ year, month: row.month })}>
+              <span>{row.month}月</span>
+              {row.estimated_yen === null ? <span className="annual-error">取得失敗</span> : <>
+                <small>{row.work_days}日 · {hours(row.worked_minutes)}</small>
+                <strong>{yen(row.estimated_yen)}</strong>
+              </>}
+              <Icon name="chevron-right" />
+            </button>
+          </li>)}
+        </ul>
+      </>}
+      <button type="button" className="pay-settings" onClick={onOpenWages}>
+        <span>{unset ? '時給を設定する' : '時給設定'}</span><Icon name="chevron-right" />
+      </button>
+    </div>}
+  </Result>;
+}
+
+export function PayPage({ app, month, onMonthChange = () => {}, active, settings, onOpenWages, annual, setAnnual }: PayProps & {
+  annual: boolean; setAnnual: (value: boolean) => void;
+}) {
+  const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active && !annual);
+  function openMonth(next: Month) {
+    onMonthChange(next);
+    setAnnual(false);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
   return <section className="pay-page" aria-label="勤務時間と給与の概算">
-    <div className="mobile-calendar-overview page-month-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="給与の対象月" /></div>
+    <div className="calendar-mode pay-mode" role="group" aria-label="給与の表示単位">
+      <button type="button" aria-pressed={!annual} onClick={() => setAnnual(false)}>月</button>
+      <button type="button" aria-pressed={annual} onClick={() => setAnnual(true)}>年</button>
+    </div>
+    <div className="mobile-calendar-overview page-month-overview">
+      <MonthSwitcher value={month} onChange={onMonthChange} annual={annual} label={annual ? '給与の対象年' : '給与の対象月'} />
+    </div>
     <div className="pay-page-content">
-      <Result state={query} label="計算中…">{query.value && <PaySummary data={query.value} onOpenWages={onOpenWages} />}</Result>
+      {annual
+        ? <AnnualSummary app={app} active={active} month={month} settings={settings} onOpenWages={onOpenWages} onMonthChange={openMonth} />
+        : <Result state={query} label="計算中…">{query.value && <PaySummary data={query.value} onOpenWages={onOpenWages} />}</Result>}
       <div className="pay-note">
-        <p>希望分は予定が6時間超〜8時間未満なら45分、8時間以上なら60分の休憩を仮定します。勤務の中央に置き、22時までに終わるよう前倒しします。収まらない場合は中央に置き、深夜の休憩分も控除します。</p>
+        {!annual && <p>希望分は予定が6時間超〜8時間未満なら45分、8時間以上なら60分の休憩を仮定します。勤務の中央に置き、22時までに終わるよう前倒しします。収まらない場合は中央に置き、深夜の休憩分も控除します。</p>}
         <p>{app.prefix && '架空の'}予定に基づく概算で、実際の支給額とは異なる場合があります。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
       </div>
     </div>

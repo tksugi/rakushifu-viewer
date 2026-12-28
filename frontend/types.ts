@@ -28,6 +28,13 @@ export type RequestedPay =
 export interface PayData extends PayTotals {
   rate: Rate | null; user_id: number; estimated_yen: number; requested?: RequestedPay;
 }
+export interface AnnualPay {
+  estimated_yen: number | null;
+  months: Array<{ month: number } & (
+    | { estimated_yen: number; work_days: number; worked_minutes: number }
+    | { estimated_yen: null }
+  )>;
+}
 export interface Descriptor { key: string; month: string; url: string; options?: RequestInit }
 export interface Entry<T = unknown> { data: T; month: string; revision: string; fetchedAt: number; expiresAt: number; invalid: boolean }
 export interface DataCache {

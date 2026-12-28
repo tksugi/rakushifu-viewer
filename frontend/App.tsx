@@ -21,6 +21,8 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   const [month, setMonth] = useState<Month>(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() + 1 }; });
   const [page, setPage] = useState<Page>('calendar');
   const [requested, setRequested] = useState(false);
+  const [annual, setAnnual] = useState(false);
+  const showingYear = page === 'pay' && annual;
   const showingRequests = page === 'calendar' && requested;
   const [showWages, setShowWages] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -61,7 +63,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   // Wait for the selected calendar before warming adjacent months and sibling tabs.
   // Limit speculative upstream traffic to the existing three-month cache window.
   useEffect(() => {
-    if (showingRequests) return;
+    if (showingRequests || showingYear) return;
     let canceled = false;
     const timer = setTimeout(async () => {
       try {
@@ -78,7 +80,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     }, 450);
     return () => { canceled = true; clearTimeout(timer); };
     // Settings changes are handled by the pay query, never by a full prefetch sweep.
-  }, [app, month, visible, showingRequests]);
+  }, [app, month, visible, showingRequests, showingYear]);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 4);
@@ -109,13 +111,13 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         const dx = touch.clientX - start.x;
         const dy = touch.clientY - start.y;
         if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-        const next = moveMonth(month, dx < 0 ? 1 : -1);
+        const next = moveMonth(month, (dx < 0 ? 1 : -1) * (showingYear ? 12 : 1));
         if (validMonth(next)) setMonth(next);
       }}
     >
       <div hidden={page !== 'calendar'}><CalendarPage app={app} requested={requested} setRequested={setRequested} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
       <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
-      <div hidden={page !== 'pay'}><PayPage app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
+      <div hidden={page !== 'pay'}><PayPage annual={annual} setAnnual={setAnnual} app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
       <section hidden={page !== 'account'} className="account-panel">
         <div hidden={showWages}>
           <h1>アカウント</h1>
