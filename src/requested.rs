@@ -106,3 +106,68 @@ pub fn render(first: NaiveDate, payload: &str, me: i64, store: i64) -> Option<V>
     }
     Some(json!(days))
 }
+
+// A single estimated break, centred unless it can be moved before night pay.
+fn estimated_break(start: i64, end: i64) -> Vec<(i64, i64)> {
+    let length = match end - start {
+        ..=360 => return vec![],
+        361..480 => 45,
+        _ => 60,
+    };
+    let middle = start + (end - start - length) / 2;
+    let latest = 22 * 60 - length;
+    let at = if start <= latest {
+        middle.min(latest)
+    } else {
+        middle
+    };
+    vec![(at, at + length)]
+}
+
+fn read_clock(value: &V) -> Option<i64> {
+    let (h, m) = value.as_str()?.split_once(':')?;
+    minutes(&json!(h), &json!(m))
+}
+
+// Input is the same normalized month as the requested calendar, never raw rows.
+pub(super) fn estimate(q: &V, days: &V, me: i64) -> Option<V> {
+    let mut shifts = vec![];
+    let days = days.as_object()?;
+    let mut known = 0;
+    for (key, day) in days {
+        match day["status"].as_str()? {
+            "off" => known += 1,
+            "work" => {
+                let interval = &day["shifts"][0];
+                let start = read_clock(&interval["start"])?;
+                let end = read_clock(&interval["end"])?;
+                shifts.push(Shift {
+                    day: key.parse().ok()?,
+                    id: me,
+                    start,
+                    end: Some(end),
+                    rests: estimated_break(start, end),
+                });
+                known += 1;
+            }
+            _ => {}
+        }
+    }
+    if known == 0 {
+        let status = ["error", "missing", "unsubmitted"]
+            .into_iter()
+            .find(|status| days.values().any(|day| day["status"] == *status))
+            .unwrap_or("unavailable");
+        return Some(json!({"status":status,"estimated_yen":null}));
+    }
+    let mut result = payroll(&shifts, q, me)?;
+    result["status"] = json!(if known == days.len() {
+        "available"
+    } else {
+        "partial"
+    });
+    if q.get("rate") == Some(&V::Null) {
+        result["estimated_yen"] = V::Null;
+    }
+    Some(result)
+}

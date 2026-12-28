@@ -5,11 +5,15 @@ import { LoadingIndicator } from './components/arc/LoadingIndicator';
 
 export function Icon({ name }: { name: string }) { return <i className={`bi bi-${name}`} aria-hidden="true" />; }
 
-export function MonthSwitcher({ value, onChange, label = '表示月', variant = 'mobile' }: { value: Month; onChange: (month: Month) => void; label?: string; variant?: 'mobile' | 'desktop' | 'staff' }) {
+export function MonthSwitcher({ value, onChange, label = '表示月', variant = 'mobile', annual = false }: { value: Month; onChange: (month: Month) => void; label?: string; annual?: boolean; variant?: 'mobile' | 'desktop' | 'staff' }) {
+  const previous = moveMonth(value, annual ? -12 : -1);
+  const next = moveMonth(value, annual ? 12 : 1);
+  const back = annual ? '前年' : '前月';
+  const forward = annual ? '翌年' : '次月';
   return <div className={variant === 'desktop' ? 'month-switcher' : variant === 'staff' ? 'staff-month-switcher' : 'mobile-month-switcher'} role="group" aria-label={label}>
-    <button type="button" className="month-switch-btn" aria-label="前月" title="前月" disabled={!validMonth(moveMonth(value, -1))} onClick={() => onChange(moveMonth(value, -1))}><Icon name="chevron-left" /></button>
-    {variant === 'staff' ? <span aria-live="polite">{monthLabel(value)}</span> : variant === 'mobile' ? <h1 aria-live="polite">{monthLabel(value)}</h1> : null}
-    <button type="button" className="month-switch-btn" aria-label="次月" title="次月" disabled={!validMonth(moveMonth(value, 1))} onClick={() => onChange(moveMonth(value, 1))}><Icon name="chevron-right" /></button>
+    <button type="button" className="month-switch-btn" aria-label={back} title={back} disabled={!validMonth(previous)} onClick={() => onChange(previous)}><Icon name="chevron-left" /></button>
+    {variant === 'staff' ? <span aria-live="polite">{monthLabel(value)}</span> : variant === 'mobile' ? <h1 aria-live="polite">{annual ? value.year + '年' : monthLabel(value)}</h1> : null}
+    <button type="button" className="month-switch-btn" aria-label={forward} title={forward} disabled={!validMonth(next)} onClick={() => onChange(next)}><Icon name="chevron-right" /></button>
   </div>;
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="empty-state"><div className="empty-state-icon"><Icon name="calendar-x" /></div><p>{children}</p></div>; }

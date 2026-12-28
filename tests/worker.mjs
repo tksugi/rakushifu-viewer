@@ -394,7 +394,10 @@ test('legacy JSON session and independently signed HS256 claims survive the migr
   assert.equal((await get(session, signed({}, 'refresh+jwt'))).status, 401);
 });
 
-test('private daily overrides survive logout, replace payroll, and delete safely', async () => {
+test('private daily overrides survive logout, replace payroll, and delete safely', async t => {
+  t.after(() => { typedHandler = undefined; });
+  typedHandler = url => Response.json({ results: url.pathname.endsWith('user_submit_terms')
+    ? [term('2031-01-01', '2031-01-31')] : [{ ...work, date: '2031-01-01' }] });
   let cookie = pair(await signIn('manual-test'));
   let scope = (await (await get(session, cookie)).json()).scope;
   const date = '2031-01-01';
@@ -428,7 +431,19 @@ test('private daily overrides survive logout, replace payroll, and delete safely
     year: 2031, month: 1, hourly_wage: 1000, night_bonus_percent: 25,
   });
   assert.equal((await pay.json()).estimated_yen, 8000);
+  const combined = () => get('/api/pay/estimate', cookie, {
+    year: 2031, month: 1, hourly_wage: 1000, night_bonus_percent: 25, include_requested: true,
+  });
+  const before = await combined();
+  const dataBefore = await before.json();
+  assert.equal(dataBefore.estimated_yen, 8000);
+  assert.equal(dataBefore.requested.estimated_yen, 6000);
   assert.equal(await write('PUT', {date, start:'22:00', end:'02:00', rests:[['00:00','00:30']], version}), 200);
+  const after = await combined();
+  assert.notEqual(after.headers.get('x-shift-revision'), before.headers.get('x-shift-revision'));
+  const dataAfter = await after.json();
+  assert.equal(dataAfter.estimated_yen, 4375);
+  assert.deepEqual(dataAfter.requested, dataBefore.requested);
   assert.equal(await write('DELETE', {date, version}), 409);
   const updated = (await (await get(day, cookie)).json()).workers[0];
   assert.equal(updated.time, '22:00 - 26:00');
@@ -558,6 +573,18 @@ test('requested shifts use the exact submitted ranges and independent session ca
     year: 2027, month: 2, hourly_wage: 1000, night_bonus_percent: 25,
   });
   assert.equal((await pay.json()).estimated_yen, 5000);
+  const input = { year: 2027, month: 2, hourly_wage: 1000, night_bonus_percent: 25 };
+  const both = await get('/api/pay/estimate', cookie, { ...input, include_requested: true, user_id: 2 });
+  assert.equal(both.headers.get('x-requested-revision'), rev(a));
+  assert.equal(rev(both), rev(confirmed));
+  const { requested: desired, work_days, ...legacy } = await both.json();
+  assert.deepEqual(legacy, await (await get('/api/pay/estimate', cookie, input)).json());
+  assert.equal(work_days, 1);
+  assert.deepEqual(desired, {
+    status:'available', estimated_yen:108000, shift_count:18, work_days:18, scheduled_minutes:5940,
+    worked_minutes:5940, night_minutes:2160, holiday_minutes:0, break_minutes:0,
+  });
+  assert.equal(paths.length, 3);
   const other = pair(await signIn('requests-other'));
   assert.notEqual(rev(a), rev(await get(requested, other)));
   assert.equal(paths.length, 6);
@@ -570,6 +597,12 @@ test('invalid terms, partial failure, and expired upstream credentials stay dist
   t.after(() => { typedHandler = undefined; });
   typedHandler = () => Response.json({ results: [term('2027-02-29', '2027-03-01')] });
   assert.equal((await get(requested, cookie)).status, 502);
+  const combined = (month) => get('/api/pay/estimate', cookie, {
+    year: 2027, month, hourly_wage: 1000, night_bonus_percent: 25, include_requested: true,
+  });
+  const failed = await (await combined(2)).json();
+  assert.equal(failed.estimated_yen, 5000);
+  assert.deepEqual(failed.requested, { status:'error', estimated_yen:null });
   typedHandler = url => {
     if (url.pathname.endsWith('/user_submit_terms'))
       return Response.json({ results: [...february, term('2027-03-01', '2027-03-02')] });
@@ -584,6 +617,12 @@ test('invalid terms, partial failure, and expired upstream credentials stay dist
   assert.equal(days['2027-02-02'].status, 'missing');
   assert.equal(days['2027-02-16'].status, 'error');
   assert.ok(Number(partial.headers.get('x-shift-remaining-seconds')) <= 30);
+  const pay = await combined(2);
+  assert.ok(Number(pay.headers.get('x-shift-remaining-seconds')) <= 30);
+  const summary = (await pay.json()).requested;
+  assert.equal(summary.status, 'partial');
+  assert.equal(summary.estimated_yen, 6000);
+  assert.equal((await combined(3)).status, 401);
   assert.equal((await get(requested.replace('month=2', 'month=3'), cookie)).status, 401);
   assert.equal((await get(session, cookie)).status, 401);
 });
@@ -615,7 +654,8 @@ test('cross-year requests share a period, and a late response cannot restore log
       assert.equal(url.searchParams.get('end_date'), '2027-01-04');
       await new Promise(resolve => setTimeout(resolve, 50));
       return Response.json({ results: [
-        { ...work, date: '2026-12-31' }, { ...work, date: '2027-01-01', off: true },
+        { ...work, date: '2026-12-31', start_hour:22, start_minute:0, end_hour:2 },
+        { ...work, date: '2027-01-01', off: true },
       ] });
     }
     notify();
@@ -626,10 +666,135 @@ test('cross-year requests share a period, and a late response cannot restore log
   assert.equal((await dec.json())['2026-12-31'].status, 'work');
   assert.equal((await jan.json())['2027-01-01'].status, 'off');
   assert.equal(count, 1);
-  const response = get(requested, cookie);
+  const payMonth = (year,month) => get('/api/pay/estimate', cookie, {
+    year, month, include_requested:true, hourly_wage:1000, night_bonus_percent:25,
+  });
+  assert.equal((await (await payMonth(2026,12)).json()).requested.estimated_yen,5000);
+  assert.equal((await (await payMonth(2027,1)).json()).requested.estimated_yen,0);
+  assert.equal(count, 1);
+  const response = payMonth(2027,2);
   await fetching;
+  const calendar = get(requested, cookie);
   await get('/logout', cookie, {});
   release();
   assert.equal((await response).status, 401);
+  assert.equal((await calendar).status, 401);
   assert.equal((await get(january, cookie)).status, 401);
+});
+
+test('pay and calendar share submitted periods and distinguish no work from no data', async t => {
+  const cookie = pair(await signIn('pay-days'));
+  let requests = 0;
+  t.after(() => { typedHandler = undefined; });
+  typedHandler = url => {
+    requests++;
+    if (url.pathname.endsWith('user_submit_terms')) return Response.json({ results: [
+      term('2027-01-01','2027-01-31',false), ...february, term('2027-03-01','2027-03-31'),
+    ] });
+    const date = url.searchParams.get('start_date');
+    return Response.json({ results: date.startsWith('2027-02') ? [{ ...work, date, off:true }] : [] });
+  };
+  const pay = month => get('/api/pay/estimate', cookie, {
+    year:2027, month, hourly_wage:1000, night_bonus_percent:25, include_requested:true,
+  });
+  const [a,b,calendar] = await Promise.all([pay(2),pay(2),get(requested,cookie)]);
+  for (const r of [a,b]) {
+    assert.equal(r.headers.get('x-requested-revision'),calendar.headers.get('x-shift-revision'));
+    assert.equal((await r.json()).requested.estimated_yen,0);
+  }
+  assert.equal(requests,3);
+  for (const [month,status] of [[1,'unsubmitted'],[3,'missing'],[4,'unavailable']]) {
+    assert.deepEqual((await (await pay(month)).json()).requested,{status,estimated_yen:null});
+  }
+  assert.equal(requests,4);
+});
+
+test('sample pay uses both schedules and the selected month rate without external calls', async () => {
+  const before = calls;
+  const base = { start:null, wage:1200, bonus:25, holiday:null };
+  const estimate = async rates => (await (await get('/sample/api/pay/estimate','',{
+    year:2027,month:2,saved:true,include_requested:true,rates,
+  })).json());
+  const unset = await estimate([]);
+  assert.equal(unset.rate,null);
+  assert.equal(unset.requested.estimated_yen,null);
+  const first = await estimate([base]);
+  const second = await estimate([base,{...base,start:'2027-02-01',wage:2400}]);
+  assert.equal(first.estimated_yen,88350);
+  assert.equal(first.requested.estimated_yen,137400);
+  assert.equal(second.estimated_yen,first.estimated_yen*2);
+  assert.equal(second.requested.estimated_yen,first.requested.estimated_yen*2);
+  assert.equal(calls,before);
+});
+
+test('annual sample sums confirmed monthly estimates at the applicable rates', async () => {
+  const before = calls;
+  const path = '/sample/api/pay/estimate';
+  const base = { start:null, wage:1001, bonus:25, holiday:null };
+  const raise = { start:'2027-07-01', wage:1350, bonus:30, holiday:{ amount:100, days:[6], public:true } };
+  const input = { year:2027, saved:true, rates:[base,raise] };
+  const annual = { ...input, annual:true };
+  for (const bad of [{year:0},{saved:false},{include_requested:true}])
+    assert.equal((await get(path,'',{...annual,...bad})).status,400);
+  const unset = await get(path,'',{...annual,rates:[]});
+  assert.deepEqual(await unset.json(),{ estimated_yen:null,months:[] });
+  const result = await get(path,'',annual);
+  assert.equal(result.headers.get('cache-control'),'no-store');
+  assert.equal(result.headers.has('x-requested-revision'),false);
+  assert.ok(Number(result.headers.get('x-shift-fetched-at')) >= Number(unset.headers.get('x-shift-fetched-at')));
+  const year = await result.json();
+  assert.equal(year.months.length,12);
+  let total = 0;
+  for (const [i,row] of year.months.entries()) {
+    const month = i + 1;
+    const { estimated_yen, worked_minutes, work_days } = await (await get(path,'',{
+      ...input,month,include_requested:true,
+    })).json();
+    assert.deepEqual(row,{month,estimated_yen,worked_minutes,work_days});
+    total += estimated_yen;
+  }
+  assert.equal(year.estimated_yen,total);
+  assert.equal(calls,before);
+});
+
+test('annual pay reuses session data, accounts for manual changes and retries missing months', async t => {
+  const cookie = pair(await signIn('annual-pay'));
+  const scope = (await (await get(session,cookie)).json()).scope;
+  const path = '/api/pay/estimate';
+  const input = { year:2031, saved:true, annual:true, user_id:2 };
+  const annual = () => get(path,cookie,input);
+  assert.equal((await get(path,'',input)).status,401);
+  const headers = { cookie, 'content-type':'application/json', 'X-App-Scope':scope };
+  const write = async (endpoint,body) => {
+    const response = await mf.dispatchFetch('https://example.test'+endpoint,{
+      method:'PUT',headers,body:JSON.stringify(body),
+    });
+    assert.equal(response.status,200);
+    await response.text();
+  };
+  await write('/api/pay/settings',{version:null,rates:[{start:null,wage:1000,bonus:25,holiday:null}]});
+  let desired = 0;
+  typedHandler = () => { desired++; return Response.json({ results: [] }); };
+  t.after(() => { typedHandler = failure = undefined; });
+  await get(month,cookie);
+  const previous = schedules;
+  failure = 503;
+  const partial = await (await annual()).json();
+  assert.equal(partial.estimated_yen,null);
+  assert.equal(partial.months[0].estimated_yen,5000);
+  assert.equal(partial.months[1].estimated_yen,null);
+  failure = undefined;
+  const both = await Promise.all([annual(),annual()]);
+  for (const response of both) assert.equal((await response.json()).estimated_yen,60000);
+  assert.equal(schedules,previous+22);
+  await get(month,cookie);
+  await write('/api/manual',{date:'2031-01-01',start:'09:00',end:'18:00',rests:[['12:00','13:00']]});
+  const updated = await (await annual()).json();
+  assert.equal(updated.estimated_yen,63000);
+  assert.equal(updated.months[0].estimated_yen,8000);
+  assert.equal(schedules,previous+22);
+  assert.equal(desired,0);
+  failure = 403;
+  assert.equal((await get(path,cookie,{...input,year:2032})).status,401);
+  assert.equal((await annual()).status,401);
 });

@@ -237,49 +237,75 @@ impl Month {
                 )
             }
             "pay" => {
-                let (mut duration, mut work, mut night, mut count) = (0, 0, 0, 0);
-                let wage = money(&q["hourly_wage"], 100000)?;
-                let bonus = money(&q["night_bonus_percent"], 500)?;
-                let holiday = &q["rate"]["holiday"];
-                let extra = if holiday.is_null() {
-                    Decimal::ZERO
-                } else {
-                    money(&holiday["amount"], 100000)?
-                };
-                let mut holiday_work = 0;
-                let mut total = Decimal::ZERO;
-                for s in shifts.iter().filter(|s| s.id == me) {
-                    count += 1;
-                    let (d, w, n) = s.totals();
-                    duration += d;
-                    work += w;
-                    night += n;
-                    // Both tests refer to the shift date, including after midnight.
-                    let is_holiday = holiday["days"].as_array().is_some_and(|days| {
-                        days.contains(&json!(s.day.weekday().num_days_from_monday()))
-                    }) || q["holidays"]
-                        .as_array()
-                        .is_some_and(|days| days.contains(&json!(s.day.day())));
-                    let hourly = if is_holiday {
-                        holiday_work += w;
-                        wage + extra
-                    } else {
-                        wage
-                    };
-                    total += hourly * (Decimal::from(w * 100) + bonus * Decimal::from(n));
-                }
-                let yen = (total / Decimal::from(6000))
-                    .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
-                Some(json!({
-                    "user_id":me, "shift_count":count, "scheduled_minutes":duration,
-                    "break_minutes":duration-work, "worked_minutes":work, "night_minutes":night,
-                    "holiday_minutes":holiday_work, "rate":q["rate"], "estimated_yen":i64::try_from(yen).ok()?
-                }))
+                let mut totals = payroll(shifts, q, me)?;
+                totals["user_id"] = json!(me);
+                totals["rate"] = q["rate"].clone();
+                Some(totals)
             }
             _ => None,
         }
     }
 }
+fn payroll(shifts: &[Shift], q: &V, me: i64) -> Option<V> {
+    let (mut duration, mut work, mut night, mut count) = (0, 0, 0, 0);
+    let wage = money(&q["hourly_wage"], 100000)?;
+    let bonus = money(&q["night_bonus_percent"], 500)?;
+    let holiday = &q["rate"]["holiday"];
+    let extra = if holiday.is_null() {
+        Decimal::ZERO
+    } else {
+        money(&holiday["amount"], 100000)?
+    };
+    let mut dates = std::collections::BTreeSet::new();
+    let mut holiday_work = 0;
+    let mut total = Decimal::ZERO;
+    for s in shifts.iter().filter(|s| s.id == me) {
+        count += 1;
+        dates.insert(s.day);
+        let (d, w, n) = s.totals();
+        duration += d;
+        work += w;
+        night += n;
+        // Both tests refer to the shift date, including after midnight.
+        let is_holiday = holiday["days"]
+            .as_array()
+            .is_some_and(|days| days.contains(&json!(s.day.weekday().num_days_from_monday())))
+            || q["holidays"]
+                .as_array()
+                .is_some_and(|days| days.contains(&json!(s.day.day())));
+        let hourly = if is_holiday {
+            holiday_work += w;
+            wage + extra
+        } else {
+            wage
+        };
+        total += hourly * (Decimal::from(w * 100) + bonus * Decimal::from(n));
+    }
+    let yen = (total / Decimal::from(6000))
+        .round_dp_with_strategy(0, RoundingStrategy::MidpointAwayFromZero);
+    let mut totals = json!({ "shift_count":count, "scheduled_minutes":duration,
+        "break_minutes":duration-work, "worked_minutes":work, "night_minutes":night,
+        "holiday_minutes":holiday_work, "estimated_yen":i64::try_from(yen).ok()?
+    });
+    if q["include_requested"] == true || q["annual"] == true {
+        totals["work_days"] = json!(dates.len());
+    }
+    Some(totals)
+}
+
+// Each month has already been rounded to whole yen using its own rate.
+#[wasm_bindgen]
+pub fn annual_pay(months: &str) -> Option<String> {
+    let months: Vec<V> = serde_json::from_str(months).ok()?;
+    if months.len() != 12 {
+        return None;
+    }
+    let total = months.iter().try_fold(0_i64, |sum, row| {
+        sum.checked_add(row["estimated_yen"].as_i64()?)
+    });
+    Some(json!({"estimated_yen":total, "months":months}).to_string())
+}
+
 fn first(q: &V) -> Option<NaiveDate> {
     let y = i32::try_from(num(&q["year"])?).ok()?;
     if !(1..=9999).contains(&y) {
@@ -294,6 +320,10 @@ pub fn execute(query: &str, payload: &str, viewer: &str) -> Option<String> {
     let v: V = serde_json::from_str(viewer).ok()?;
     let store = num(&v["store_id"])?;
     let me = num(&v["staff_id"])?;
+    if q["op"] == "requested-pay" {
+        let days = serde_json::from_str(payload).ok()?;
+        return Some(requested::estimate(&q, &days, me)?.to_string());
+    }
     if q["op"] == "requested-shifts" {
         let days = if payload.is_empty() {
             sample::requested(date)

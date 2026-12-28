@@ -156,8 +156,11 @@ describe('React refresh and cache integration', () => {
     render(<SessionGate app={f.app} />, { wrapper: f.wrapper }); await advance();
     expect(screen.getByRole('alert').textContent).toContain('認証状態'); expect(f.count('/api/pay/estimate')).toBe(0);
     f.state.sessionStatus = 200; await advance(31000); await advance(1000);
+    expect(f.count('/api/pay/estimate')).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: '給与の概算を表示' }));
+    await advance();
     const request = f.requests.find(r => r.url.endsWith('/api/pay/estimate'));
-    expect(JSON.parse(String(request?.options?.body))).toEqual({ ...month, saved: true });
+    expect(JSON.parse(String(request?.options?.body))).toEqual({ ...month, saved: true, include_requested: true });
     expect(localStorage.getItem('pay-settings-1')).toBeNull();
   });
   it('401 clears private queries, aborts initialization, and never retries', async () => {
@@ -237,22 +240,86 @@ describe('React refresh and cache integration', () => {
 });
 
 describe('session and input boundaries', () => {
+  it('tracks horizontal drags, previews cached months and cancels without navigating', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    await f.app.client.fetchQuery(f.app.options(calendarDescriptor(moveMonth(month, 1))));
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const calendar = main.querySelector('.calendar-wrapper')!;
+    const start = () => fireEvent.touchStart(calendar, { touches: [{ clientX: 200, clientY: 200 }] });
+    const move = (x: number, y = 200) => fireEvent.touchMove(calendar, { touches: [{ clientX: x, clientY: y }] });
+    const end = (x: number) => fireEvent.touchEnd(calendar, { touches: [], changedTouches: [{ clientX: x, clientY: 200 }] });
+    const requests = f.requests.length;
+    start();
+    move(100);
+    const mode = screen.getByRole('group', { name: 'シフトの表示切り替え' });
+    expect(mode.closest('.month-track')).toBeNull();
+    expect(main.querySelectorAll('#calendarPage .calendar-mode')).toHaveLength(1);
+    expect(main.querySelector('.month-preview .calendar-sidebar')).toBeNull();
+    expect(main.querySelector('.month-preview .month-switch-btn')).toBeNull();
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toContain('-100px');
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年12月のカレンダー');
+    expect(main.querySelectorAll('.month-preview button.calendar-day')).toHaveLength(31);
+    move(230);
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年10月のカレンダー');
+    fireEvent.touchCancel(calendar);
+    expect(main.querySelector('.month-preview')).toBeNull();
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toBe('');
+    start();
+    move(195, 230);
+    move(70);
+    end(70);
+    expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年11月のカレンダー');
+    expect(f.requests).toHaveLength(requests);
+  });
+
+  it('distinguishes a short flick from a slow drag or a pause before release', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const calendar = main.querySelector('.calendar-wrapper')!;
+    function gesture(duration: number, pause: number) {
+      const touch = (type: string, x: number, timeStamp: number) => {
+        const event = new Event(type, { bubbles: true });
+        const point = { clientX: x, clientY: 200 };
+        Object.defineProperties(event, {
+          timeStamp: { value: 1000 + timeStamp },
+          touches: { value: type === 'touchend' ? [] : [point] },
+          changedTouches: { value: [point] },
+        });
+        fireEvent(calendar, event);
+      };
+      touch('touchstart', 160, 0);
+      touch('touchmove', 120, duration);
+      touch('touchend', 120, duration + pause);
+      return main.querySelector('.calendar-wrapper')?.getAttribute('aria-label');
+    }
+    expect(gesture(200, 0)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 200)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 0)).toBe('2026年12月のカレンダー');
+  });
+
   it('changes the shared month by swiping without switching tabs', async () => {
     const f = fixture(); await f.app.ensureSession();
     render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
     const main = screen.getByRole('main');
     const tabs = screen.getByRole('navigation').querySelectorAll('button');
+    expect(main.querySelector('.month-track .month-switch-btn')).toBeNull();
     expect(Array.from(tabs, tab => tab.textContent)).toEqual(['カレンダー', '給与', 'スタッフ', 'アカウント']);
-    function swipe(dx: number, expected: string, dy = 0, target: Element = main) {
+    function swipe(dx: number, expected: string, dy = 0, target: Element = main.querySelector(':scope > :not([hidden]) .month-track, .account-panel:not([hidden])')!) {
       fireEvent.touchStart(target, { touches: [{ clientX: 160, clientY: 200 }] });
       fireEvent.touchEnd(target, { touches: [], changedTouches: [{ clientX: 160 + dx, clientY: 200 + dy }] });
       expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe(expected + 'のカレンダー');
     }
+    swipe(-100, '2026年11月', 0, screen.getByRole('button', { name: '希望' }));
+    swipe(-100, '2026年11月', 0, main.querySelector('.month-panel')!);
+    swipe(-100, '2026年11月', 0, main.querySelector('#calendarPage .mobile-month-switcher button')!);
     swipe(-25, '2026年11月');
     swipe(-80, '2026年11月', 150);
     swipe(-100, '2026年12月');
     expect(tabs[0].getAttribute('aria-current')).toBe('page');
     fireEvent.click(tabs[1]);
+    swipe(-100, '2026年12月', 0, main.querySelector('.pay-mode')!);
     swipe(-100, '2027年1月');
     expect(tabs[1].getAttribute('aria-current')).toBe('page');
     fireEvent.click(tabs[2]);
@@ -449,13 +516,13 @@ describe('session and input boundaries', () => {
     const f = fixture(); await f.app.ensureSession();
     const rate = { start:null, wage:1200, bonus:25, holiday:null };
     f.fetcher.mockResolvedValueOnce(Response.json({ ...pay, rate }, { headers: { 'X-App-Scope': f.state.scope, 'X-Shift-Revision': 'r1', 'X-Shift-Remaining-Seconds': '120', 'X-Shift-Fetched-At': String(f.state.fetched) } }));
-    const view = render(<PayPage app={f.app} onOpenWages={vi.fn()} month={month} active settings={defaultSettings} />, { wrapper:f.wrapper });
+    const view = render(<PayPage annual={false} setAnnual={vi.fn()} app={f.app} onOpenWages={vi.fn()} month={month} active settings={defaultSettings} />, { wrapper:f.wrapper });
     await advance();
     expect(screen.getByText('1,300円')).toBeTruthy();
     expect(screen.getByText('1,200円')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '時給を設定する' })).toBeNull();
     expect(screen.queryByRole('spinbutton')).toBeNull();
-    view.rerender(<PayPage app={f.app} onOpenWages={vi.fn()} month={month} active settings={{version:'new',rates:[]}} />);
+    view.rerender(<PayPage annual={false} setAnnual={vi.fn()} app={f.app} onOpenWages={vi.fn()} month={month} active settings={{version:'new',rates:[]}} />);
     expect(screen.queryByText('1,300円')).toBeNull();
     await advance();
     expect(screen.getByText('時給未設定')).toBeTruthy();
@@ -529,4 +596,94 @@ it('keeps requested results isolated during rapid toggles, month changes and log
   expect(f.app.requestedCache.entries.size).toBe(2);
   f.app.end(false);
   expect(f.app.requestedCache.entries.size).toBe(0);
+});
+
+it.each([
+  ['error', '取得失敗'], ['unsubmitted', '未提出'], ['missing', 'データなし'],
+  ['unavailable', '対象外'], ['partial', '0円'], ['available', '0円'],
+])('keeps confirmed pay visible for requested status %s', async (status, label) => {
+  const f = fixture();
+  await f.app.ensureSession();
+  const rate = { start:null, wage:1200, bonus:25, holiday:null };
+  const requested = ['available','partial'].includes(status)
+    ? { ...pay, work_days:0, shift_count:0, scheduled_minutes:0, worked_minutes:0, break_minutes:0, status, estimated_yen:0 }
+    : { status, estimated_yen:null };
+  f.fetcher.mockResolvedValueOnce(Response.json({ ...pay, work_days:1, rate, requested }, {
+    headers: { 'X-App-Scope':f.state.scope, 'X-Shift-Revision':'r1', 'X-Shift-Remaining-Seconds':'120' },
+  }));
+  render(<PayPage annual={false} setAnnual={vi.fn()} app={f.app} month={month} active settings={defaultSettings} onOpenWages={vi.fn()} />, { wrapper:f.wrapper });
+  await advance();
+  expect(screen.getByText('1,300円')).toBeTruthy();
+  expect(screen.getByText(label)).toBeTruthy();
+  expect(!!screen.queryByText('0円')).toBe(requested.estimated_yen === 0);
+  expect(screen.getByText('希望シフト')).toBeTruthy();
+  expect(screen.getByRole('columnheader', { name: '希望' })).toBeTruthy();
+  expect(screen.queryByText(/一部期間|希望（一部）|深夜割増率/)).toBeNull();
+});
+
+it('switches to confirmed annual totals, retries incomplete data and opens a month', async () => {
+  const f = fixture(200, '/sample');
+  await f.app.ensureSession();
+  render(<App app={f.app} />, { wrapper:f.wrapper });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('給与の概算を表示');
+  await advance();
+  expect(f.count('/api/pay/estimate')).toBe(1);
+  const annual = (complete: boolean) => Response.json({
+    estimated_yen:complete ? 12000 : null,
+    months:Array.from({ length:12 }, (_, i) => !complete && i === 1
+      ? { month:2, estimated_yen:null }
+      : { month:i+1, estimated_yen:1000, work_days:1, worked_minutes:60 }),
+  }, { headers:{ 'X-App-Scope':f.state.scope, 'X-Shift-Revision':'year',
+    'X-Shift-Remaining-Seconds':'120', 'X-Shift-Fetched-At':String(f.state.fetched) } });
+  f.fetcher.mockResolvedValueOnce(annual(false));
+  click('年');
+  await advance();
+  expect(screen.getByText('集計未完了')).toBeTruthy();
+  expect(screen.getByText('取得失敗')).toBeTruthy();
+  expect(screen.queryByText('0円')).toBeNull();
+  const request = f.fetcher.mock.calls.at(-1)!;
+  expect(request[0]).toBe('/sample/api/pay/estimate');
+  expect(JSON.parse(String(request[1]?.body))).toEqual({year:2026,annual:true,saved:true,rates:[]});
+  f.fetcher.mockResolvedValueOnce(annual(true));
+  click('再試行');
+  await advance();
+  expect(screen.getByText('12,000円')).toBeTruthy();
+  expect(screen.getAllByRole('listitem')).toHaveLength(12);
+  fireEvent.click(screen.getByText('3月'));
+  await advance();
+  expect(screen.getByRole('button',{name:'月'}).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('heading',{name:'2026年3月'})).toBeTruthy();
+  click('年');
+  await advance();
+  expect(screen.getByText('12,000円')).toBeTruthy();
+  const details = screen.getByText('12,000円');
+  fireEvent.touchStart(details,{touches:[{clientX:200,clientY:100}]});
+  fireEvent.touchEnd(details,{touches:[],changedTouches:[{clientX:50,clientY:100}]});
+  expect(screen.getByRole('heading',{name:'2027年'})).toBeTruthy();
+  expect(screen.queryByText('12,000円')).toBeNull();
+  act(() => f.app.end(false));
+  expect(f.app.annualCache.entries.size).toBe(0);
+});
+
+it('refreshes annual pay after setting a wage even if the source shifts predate the settings', async () => {
+  const f = fixture(200, '/sample');
+  await f.app.ensureSession();
+  const props = { app:f.app, annual:true, setAnnual:vi.fn(), onOpenWages:vi.fn(), month, active:true };
+  function answer(unset: boolean) {
+    const months = unset ? [] : Array.from({length:12},(_,i) =>
+      ({month:i+1,estimated_yen:1000,work_days:1,worked_minutes:60}));
+    return Response.json({estimated_yen:unset ? null : 12000,months}, {headers:{
+      'X-App-Scope':f.state.scope, 'X-Shift-Revision':unset ? 'unset':'saved',
+      'X-Shift-Remaining-Seconds':'60', 'X-Shift-Fetched-At':String(f.state.fetched - (unset ? 0 : 30)),
+    }});
+  }
+  f.fetcher.mockResolvedValueOnce(answer(true));
+  const view = render(<PayPage {...props} settings={defaultSettings} />, {wrapper:f.wrapper});
+  await advance();
+  expect(screen.getByText('時給未設定')).toBeTruthy();
+  f.fetcher.mockResolvedValueOnce(answer(false));
+  view.rerender(<PayPage {...props} settings={{version:'saved',rates:[{start:null,wage:1000,bonus:25,holiday:null}]}} />);
+  await advance();
+  expect(screen.getByText('12,000円')).toBeTruthy();
 });

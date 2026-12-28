@@ -155,3 +155,32 @@ test('memory is bounded by month count and total entry count', async () => {
     for (let i = 0; i < 8; i++) await value.get(descriptor(`q${i}`, '2026-4'));
     assert.equal(value.entries.size, 4);
 });
+
+test('requested revision changes invalidate combined pay only and reject late responses', async () => {
+    let desired = 'a', fetched = 1000;
+    const requestedCache = cache(async () => response({}, { revision: desired, fetched }));
+    const confirmed = cache(async url => {
+        const result = response(url.includes('pay') ? { requested: {} } : {});
+        if (url.includes('pay')) {
+            result.headers.set('X-Requested-Revision', desired);
+            result.headers.set('X-Requested-Fetched-At', String(fetched));
+        }
+        return result;
+    }, { requestedCache });
+    const calendar = await confirmed.get(descriptor('calendar'));
+    const pay = await confirmed.get(descriptor('pay'));
+    desired = 'b';
+    fetched = 1010;
+    const days = await requestedCache.get(descriptor('requested'));
+    assert.equal(pay.invalid, true);
+    assert.equal(calendar.invalid, false);
+    desired = 'a';
+    fetched = 1000;
+    await assert.rejects(confirmed.get(descriptor('pay')), /older requested/);
+    assert.equal(days.invalid, false);
+    desired = 'c';
+    fetched = 1020;
+    await confirmed.get(descriptor('pay'));
+    assert.equal(days.invalid, true);
+    assert.equal(calendar.invalid, false);
+});

@@ -192,3 +192,82 @@ fn requested_cross_year_term_and_empty_month() {
             .all(|d| d["status"] == "unavailable")
     );
 }
+
+#[test]
+fn estimated_break_thresholds_and_night_overlap() {
+    let q = json!({"include_requested":true,"hourly_wage":1200,"night_bonus_percent":25});
+    for (start, end, rest, night) in [
+        ("00:00", "06:00", 0, 300),
+        ("09:00", "15:01", 45, 0),
+        ("16:00", "23:59", 45, 119),
+        ("16:00", "24:00", 60, 120),
+        ("18:30", "24:00", 0, 120),
+        ("19:00", "27:00", 60, 300),
+        ("21:30", "29:30", 60, 360),
+        ("22:00", "26:00", 0, 240),
+    ] {
+        let days = json!({"2027-12-31":{"status":"work","shifts":[{"start":start,"end":end}]}});
+        let result = requested::estimate(&q, &days, 1).unwrap();
+        assert_eq!(result["break_minutes"], rest);
+        assert_eq!(result["night_minutes"], night);
+    }
+}
+
+#[test]
+fn requested_pay_matches_confirmed_with_same_break_and_holiday() {
+    let q = json!({"op":"pay","include_requested":true,"hourly_wage":1200,"night_bonus_percent":25,
+        "rate":{"holiday":{"days":[3],"amount":100}}});
+    let days = json!({"2024-02-29":{"status":"work","shifts":[{"start":"19:00","end":"27:00"}]}});
+    let result = requested::estimate(&q, &days, 1).unwrap();
+    let confirmed = payroll(&[shift(1140, Some(180), vec![(1260, 1320)])], &q, 1).unwrap();
+    for (key, value) in confirmed.as_object().unwrap() {
+        assert_eq!(&result[key], value);
+    }
+    assert_eq!(result["estimated_yen"], 10725);
+    assert_eq!(result["holiday_minutes"], 420);
+    let duplicate = payroll(
+        &[shift(600, Some(660), vec![]), shift(720, Some(780), vec![])],
+        &q,
+        1,
+    )
+    .unwrap();
+    assert_eq!(duplicate["shift_count"], 2);
+    assert_eq!(duplicate["work_days"], 1);
+}
+
+#[test]
+fn requested_zero_is_distinct_from_unknown_and_rounding_is_monthly() {
+    let q = json!({"include_requested":true,"hourly_wage":1005,"night_bonus_percent":25});
+    for status in ["unavailable", "unsubmitted", "error", "missing"] {
+        let days = json!({"2027-01-01":{"status":status}});
+        assert_eq!(
+            requested::estimate(&q, &days, 1).unwrap(),
+            json!({"status":status,"estimated_yen":null})
+        );
+    }
+    let mut days = json!({"2027-01-01":{"status":"off"}});
+    let zero = requested::estimate(&q, &days, 1).unwrap();
+    assert_eq!(zero["status"], "available");
+    assert_eq!(zero["estimated_yen"], 0);
+    for date in ["2027-01-02", "2027-01-03"] {
+        days[date] = json!({"status":"work","shifts":[{"start":"09:00","end":"09:01"}]});
+    }
+    assert_eq!(
+        requested::estimate(&q, &days, 1).unwrap()["estimated_yen"],
+        34
+    );
+}
+
+#[test]
+fn annual_total_uses_rounded_months_and_requires_complete_data() {
+    let mut months = vec![json!({"estimated_yen":34}); 12];
+    let total = |rows: &[V]| -> V {
+        serde_json::from_str(&annual_pay(&json!(rows).to_string()).unwrap()).unwrap()
+    };
+    months[0]["estimated_yen"] = json!(0);
+    assert_eq!(total(&months)["estimated_yen"], 374);
+    months[0]["estimated_yen"] = V::Null;
+    assert!(total(&months)["estimated_yen"].is_null());
+    assert_eq!(total(&months)["months"][1]["estimated_yen"], 34);
+    assert!(annual_pay("[]").is_none());
+}

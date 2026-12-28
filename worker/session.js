@@ -46,6 +46,7 @@ export class SessionObject extends DurableObject {
   #cache = new Map();
   #pending = new Map();
   #requested = new Map();
+  #annualMonths = new Map();
   #terms = null;
 
   async create(state, q, initial) {
@@ -78,6 +79,7 @@ export class SessionObject extends DurableObject {
   async remove() {
     this.#cache.clear();
     this.#requested.clear();
+    this.#annualMonths.clear();
     this.#terms = null;
     this.#pending.clear();
     await this.ctx.storage.deleteAlarm();
@@ -140,13 +142,16 @@ export class SessionObject extends DurableObject {
         await this.remove();
         return { status: 401 };
       }
-      return { status: 502 };
+      return { status: await this.#read() ? 502 : 401 };
     }
     // Logout or expiry may have interleaved with the upstream fetch.
     const current = await this.#read();
     if (!current || current.jwt_key !== state.jwt_key) return { status: 401 };
     current.cookies = state.cookies;
     await this.ctx.storage.put('session', JSON.stringify(current));
+    // Year navigation must not displace the three calendar months with raw staff data.
+    if (q.annual) return entry;
+    if (!requested(q)) this.#annualMonths.delete(key(q));
     for (const [k, v] of cache)
       if ((v.expires ?? v.fetched + 120) <= now()) cache.delete(k);
     if (cache.size >= 3) cache.delete(cache.keys().next().value);
@@ -158,6 +163,14 @@ export class SessionObject extends DurableObject {
     if (!state) return { status: 401 };
     const k = key(q);
     const cache = requested(q) ? this.#requested : this.#cache;
+    const signature = q.annual
+      ? JSON.stringify([q.rate, Object.values(q.manual).map(row => row.version)])
+      : null;
+    if (q.annual) {
+      const saved = this.#annualMonths.get(k);
+      if (saved && saved.signature === signature && saved.result.fetched + 120 > now())
+        return saved.result;
+    }
     let entry = cache.get(k);
     if (!entry || (entry.expires ?? entry.fetched + 120) <= now()) {
       if (!this.#pending.has(k))
@@ -174,6 +187,13 @@ export class SessionObject extends DurableObject {
       entry.data,
       JSON.stringify(state.viewer),
     );
-    return { body, fetched: entry.fetched, expires: entry.expires, revision: entry.revision };
+    const result = { body, fetched: entry.fetched, expires: entry.expires, revision: entry.revision };
+    if (q.annual && body) {
+      this.#annualMonths.delete(k);
+      if (this.#annualMonths.size >= 12)
+        this.#annualMonths.delete(this.#annualMonths.keys().next().value);
+      this.#annualMonths.set(k, { signature, result });
+    }
+    return result;
   }
 }
