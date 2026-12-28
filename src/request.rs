@@ -50,6 +50,9 @@ fn normalize(endpoint: &str, p: &V) -> Result<V, &'static str> {
         q["op"] = json!("detail");
         q["id"] = json!(id);
     }
+    if pay && p["include_requested"] == true {
+        q["include_requested"] = json!(true);
+    }
     Ok(q)
 }
 

@@ -912,43 +912,104 @@ body {
 .search-person:hover { border-color: var(--primary-light); background: var(--primary-50); }
 .search-person small { display: block; color: var(--text-muted); margin-top: 2px; }
 .search-person i { color: var(--text-muted); }
-.pay-total {
-    padding: 15px 16px;
-    background: var(--primary-50);
+.pay-page-content { margin-top: 14px; }
+.pay-summary { container-type: inline-size; font-variant-numeric: tabular-nums; }
+.pay-total, .pay-summary table, .pay-settings {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
+    color: var(--text-primary);
+}
+.pay-total {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    text-align: center;
+    padding: 20px 0;
+}
+.pay-page .pay-mode { margin-bottom: 12px; }
+.pay-page .pay-mode button { min-height: 38px; }
+.pay-total.annual-total { grid-template-columns: 1fr; font-size: min(2rem, 9cqi); }
+.annual-months {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface);
+}
+.annual-months li + li { border-top: 1px solid var(--border-light); }
+.annual-months button {
+    display: grid;
+    grid-template-columns: 2.4em 1fr auto auto;
     align-items: center;
-    margin-bottom: 8px;
-    font-size: .85rem;
+    gap: clamp(4px, 2cqi, 14px);
+    width: 100%;
+    background: transparent;
+    border: 0;
+    min-height: 52px;
+    padding: 8px clamp(9px, 3cqi, 18px);
+    text-align: left;
+    color: var(--text-primary);
+    font-size: clamp(.84rem, 4cqi, 1rem);
+    font-weight: 600;
 }
-.pay-total span { white-space: nowrap; }
-.pay-total strong { color: var(--primary-dark); font-size: 1.1rem; text-align: right; }
-.pay-row {
+.annual-months button:hover { background: var(--primary-50); }
+.annual-months button:focus-visible { outline-offset: -3px; }
+.annual-months small { color: var(--text-secondary); font-weight: 400; }
+.annual-months i { color: var(--primary-dark); font-size: .8rem; }
+.annual-error { grid-column: 2 / 4; text-align: right; color: var(--text-secondary); }
+.pay-total > div + div { border-left: 1px solid var(--border); }
+.pay-total span {
     display: flex;
-    justify-content: space-between;
-    padding: 8px 4px;
-    border-bottom: 1px solid var(--border-light);
-    font-size: .84rem;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: clamp(.75rem, 3.6cqi, .9rem);
+    font-weight: 600;
+    color: var(--text-secondary);
 }
-.pay-set-wage {
-    width: 100%; min-height: 46px; margin: 4px 0 12px; border: 0; border-radius: var(--radius-md);
-    background: var(--primary-dark); color: white; font-weight: 700; cursor: pointer;
+.pay-total span::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #0d9488; }
+.pay-total > div + div span::before { background: var(--primary); }
+.pay-total strong { display: block; margin-top: 8px; white-space: nowrap; line-height: 1.3; }
+.pay-total .pay-status { font-size: 1rem; color: var(--text-secondary); }
+.pay-summary h2 { margin: 22px 4px 9px; font-size: 1rem; }
+.pay-summary table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: clamp(.76rem, 3.65cqi, .94rem);
+    text-align: right;
 }
-.pay-set-wage:hover { background: var(--primary); }
-.pay-note {
-    margin: 16px 0 0;
-    color: var(--text-muted);
-    font-size: .72rem;
-    line-height: 1.6;
+.pay-summary :is(th, td) { padding: 11px clamp(5px, 2.6cqi, 18px); white-space: nowrap; }
+.pay-summary th { font-weight: 500; color: var(--text-secondary); }
+.pay-summary th:first-child { text-align: left; }
+.pay-summary thead th { font-size: .9em; font-weight: 600; }
+.pay-summary tbody :is(th, td) { border-top: 1px solid var(--border-light); }
+.pay-summary td { width: 35%; font-weight: 600; }
+.pay-settings {
+    display: flex;
+    align-items: center;
+    margin-top: 16px;
+    gap: 10px;
+    padding: 15px 16px;
+    font: inherit;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
 }
+.pay-settings:hover { background: var(--primary-50); }
+.pay-settings span { margin-right: auto; }
+.pay-settings i { color: var(--primary-dark); }
+.pay-rate, .pay-note { margin: 12px 4px 0; color: var(--text-secondary); font-size: .8rem; line-height: 1.65; }
+.pay-rate { text-align: right; }
+.pay-note p + p { margin-top: 6px; }
 .search-page, .pay-page {
     max-width: 680px;
     margin: 0 auto;
     padding: 0 12px;
 }
-.search-page-content, .pay-page-content {
+.search-page-content {
     margin-top: 16px;
     padding: 22px 28px 26px;
     border: 1px solid var(--border-light);
@@ -958,8 +1019,6 @@ body {
 }
 .search-page-content { min-height: 240px; }
 .search-page .search-results { max-height: none; overflow: visible; }
-.pay-page-content .pay-total { padding: 20px; }
-.pay-page-content .pay-total strong { font-size: 1.4rem; }
 @media (max-width: 460px) {
     .app-header { padding: 0 16px; }
     .header-inner { min-height: 60px; }
@@ -967,8 +1026,7 @@ body {
     .month-panel { margin: 0 12px 12px; padding: 20px 22px; min-height: 142px; }
     .floating-nav { bottom: calc(12px + env(safe-area-inset-bottom)); padding: 7px; border-radius: 19px; }
     .dock-item { min-height: 48px; font-size: .68rem; padding: 4px 2px; }
-    .search-page-content, .pay-page-content { padding: 18px 20px 22px; }
-    .pay-page-content .pay-total strong { font-size: 1.1rem; }
+    .search-page-content { padding: 18px 20px 22px; }
 }
 
 @media (max-width: 340px) {
@@ -1045,10 +1103,7 @@ body {
     .shift-badge { margin-top: 1px; padding: 1px 3px; line-height: 1.15; }
     .search-page { padding-bottom: 100px; }
     .pay-page { padding-bottom: 80px; }
-    .search-page-content, .pay-page-content { margin-top: 12px; padding: 16px 22px; }
-    .pay-page-content .pay-total { padding: 14px 16px; }
-    .pay-page-content .pay-row { padding: 5px 4px; }
-    .pay-page-content .pay-note { margin-top: 10px; }
+    .search-page-content { margin-top: 12px; padding: 16px 22px; }
 }
 
 @media (min-width: 760px) and (max-height: 680px) {

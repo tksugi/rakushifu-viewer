@@ -2,7 +2,7 @@ import { wageStore, validRates, applyRate } from './wages.js';
 export { WageObject } from './wages.js';
 import { manualStore, validate } from './manual.js';
 export { ManualShiftObject } from './manual.js';
-import { execute, issue, subject, query, japan_month, verify } from './core.js';
+import { annual_pay, execute, issue, subject, query, japan_month, verify } from './core.js';
 import { random, now, load } from './session.js';
 import { login, Failure } from './upstream.js';
 import index from '../templates/index.html?raw';
@@ -179,6 +179,39 @@ async function start(request, body, objects) {
   return issued({ sub, secret, deadline }, true);
 }
 
+async function annualEstimate(year, rates, readMonth, scope) {
+  const months = [];
+  const fetched = now();
+  let expires = fetched + 120;
+  // Read sequentially to limit upstream traffic and preserve session cookie updates.
+  if (rates.length) {
+    for (let month = 1; month <= 12; month++) {
+      const q = { op: 'pay', year, month, annual: true };
+      applyRate(q, rates);
+      const result = await readMonth(q);
+      if (result.status === 401) return clear(unauthorized());
+      if (!result.body) {
+        months.push({ month, estimated_yen: null });
+        expires = Math.min(expires, now() + 30);
+        continue;
+      }
+      const { estimated_yen, work_days, worked_minutes } = JSON.parse(result.body);
+      months.push({ month, estimated_yen, work_days, worked_minutes });
+      expires = Math.min(expires, result.fetched + 120);
+    }
+  }
+  const body = rates.length ? annual_pay(JSON.stringify(months))
+    : JSON.stringify({ estimated_yen: null, months: [] });
+  if (!body) return error(502, '年間の給与を集計できません');
+  return new Response(body, { headers: {
+    'Content-Type': 'application/json',
+    'X-App-Scope': scope,
+    'X-Shift-Revision': crypto.randomUUID(),
+    'X-Shift-Fetched-At': String(fetched),
+    'X-Shift-Remaining-Seconds': String(Math.max(0, expires - now())),
+  } });
+}
+
 async function route(request, env, objects) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -270,8 +303,10 @@ async function route(request, env, objects) {
   if (pay && !body) return invalid();
   // Preserve the original explicit-rate API for older clients.
   const saved = pay && body.saved === true;
+  const annual = pay && body.annual === true;
+  if (annual && (!saved || body.include_requested === true)) return invalid();
   const input = pay
-    ? body
+    ? (annual ? { year: body.year, month: 1, saved: true } : body)
     : {
         year: params.get('year'),
         month: params.get('month'),
@@ -280,34 +315,59 @@ async function route(request, env, objects) {
       };
   const q = JSON.parse(query(endpoint, JSON.stringify(input)));
   if (q.error) return error(400, q.error);
+  const window = Math.floor(now() / 120) * 120;
+  async function readMonth(query) {
+    if (sample) return {
+      body: execute(JSON.stringify(query), '', JSON.stringify(sampleViewer)),
+      fetched: window,
+      revision: [query.op === 'requested-shifts' ? 'sample-requested' : 'sample', query.year, query.month, window].join('-'),
+    };
+    if (query.op !== 'requested-shifts') {
+      const store = await manualStore(objects, session.viewer, query);
+      query.manual = await store.read();
+    }
+    return session.stub.query(query);
+  }
   if (saved) {
+    let rates;
     if (sample) {
       if (!Array.isArray(body.rates) || (body.rates.length && !validRates(body.rates))) return invalid();
-      applyRate(q, body.rates);
+      rates = body.rates;
     } else {
       const store = await wageStore(objects, session.viewer);
-      applyRate(q, (await store.read()).rates);
+      rates = (await store.read()).rates;
     }
+    if (annual) return annualEstimate(q.year, rates, readMonth, scope);
+    applyRate(q, rates);
   }
-  const window = Math.floor(now() / 120) * 120;
-  const requested = endpoint === 'requested-shifts';
-  if (!sample && !requested) {
-    const store = await manualStore(objects, session.viewer, q);
-    q.manual = await store.read();
-  }
-  const result = sample
-    ? {
-        body: execute(JSON.stringify(q), '', JSON.stringify(sampleViewer)),
-        fetched: window,
-        revision: [requested ? 'sample-requested' : 'sample', q.year, q.month, window].join('-'),
-      }
-    : await session.stub.query(q);
+  const result = await readMonth(q);
   if (result.status === 401) return clear(unauthorized());
   if (!result.body) return error(502, 'らくしふからシフトを取得できません');
+
+  const dependencies = {};
+  if (q.include_requested) {
+    const days = await readMonth({ op: 'requested-shifts', year: q.year, month: q.month });
+    if (days.status === 401) return clear(unauthorized());
+    const estimate = days.body && execute(
+      JSON.stringify({ ...q, op: 'requested-pay', manual: undefined }),
+      days.body,
+      JSON.stringify(sample ? sampleViewer : session.viewer),
+    );
+    result.body = JSON.stringify({
+      ...JSON.parse(result.body),
+      requested: estimate ? JSON.parse(estimate) : { status: 'error', estimated_yen: null },
+    });
+    result.expires = Math.min(result.fetched + 120, estimate ? days.expires ?? days.fetched + 120 : now() + 30);
+    if (estimate) {
+      dependencies['X-Requested-Revision'] = days.revision;
+      dependencies['X-Requested-Fetched-At'] = String(days.fetched);
+    }
+  }
   return new Response(result.body, {
     status: q.op === 'detail' && JSON.parse(result.body).error ? 404 : 200,
     headers: {
       'Content-Type': 'application/json',
+      ...dependencies,
       'X-App-Scope': scope,
       'X-Shift-Revision': [result.revision, ...Object.values(q.manual ?? {}).map(row => row.version)].join('-'),
       'X-Shift-Fetched-At': String(result.fetched),
