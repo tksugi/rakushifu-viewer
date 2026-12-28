@@ -107,9 +107,17 @@ body {
 
 .page-shell {
     touch-action: pan-y pinch-zoom;
+    overflow-x: clip;
     max-width: 960px;
     margin: 0 auto;
     padding: 24px 0 0;
+}
+.month-track { position: relative; }
+.month-preview {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    pointer-events: none;
 }
 .calendar-layout[hidden], .search-page[hidden], .pay-page[hidden] { display: none !important; }
 .month-panel {

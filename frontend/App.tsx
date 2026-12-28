@@ -1,4 +1,5 @@
 import { WageSettings } from './WageSettings';
+import { MonthPager } from './MonthPager';
 import { Manual } from './Manual';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarPage, SearchPage, PayPage } from './pages';
@@ -40,9 +41,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
   const scroll = useRef<Record<Page, number>>({ calendar: 0, search: 0, pay: 0, account: 0 });
   const pendingScroll = useRef<number | null>(null);
   function select(next: Selection) { returnFocus.current = document.activeElement as HTMLElement; setSelection(next); }
-  const swipe = useRef<{ x: number; y: number } | null>(null);
   function changePage(next: Page) {
-    swipe.current = null;
     if (page === 'account' && showWages) {
       setShowWages(false);
       if (next === page) window.scrollTo({ top: 0 });
@@ -87,6 +86,13 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
     update(); window.addEventListener('scroll', update, { passive: true });
     return () => window.removeEventListener('scroll', update);
   }, []);
+  function renderPage(tab: Exclude<Page, 'account'>, value: Month, preview = false) {
+    const active = !preview && visible && tab === page && !selection;
+    const props = { app, month: value, onMonthChange: setMonth, active, preview };
+    if (tab === 'calendar') return <CalendarPage {...props} requested={requested} setRequested={setRequested} onDay={date => select({ kind: 'day', date })} />;
+    if (tab === 'search') return <SearchPage {...props} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} />;
+    return <PayPage annual={annual} setAnnual={setAnnual} {...props} onOpenWages={openWages} settings={settings} />;
+  }
   return <>
     <header className={`app-header${scrolled ? ' scrolled' : ''}`} id="appHeader">
       <div className="header-inner">
@@ -94,30 +100,12 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
         {!app.prefix && !showingRequests && <button className="add-shift" onClick={() => setAdding(true)}>＋ シフト登録</button>}
       </div>
     </header>
-    <main className="page-shell"
-      onTouchStart={event => {
-        swipe.current = null;
-        if (!visible || adding || selection || page === 'account' || event.touches.length !== 1) return;
-        if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
-        const touch = event.touches[0];
-        swipe.current = { x: touch.clientX, y: touch.clientY };
-      }}
-      onTouchCancel={() => { swipe.current = null; }}
-      onTouchEnd={event => {
-        const start = swipe.current;
-        swipe.current = null;
-        if (!start || !visible || adding || selection || event.touches.length) return;
-        const touch = event.changedTouches[0];
-        const dx = touch.clientX - start.x;
-        const dy = touch.clientY - start.y;
-        if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-        const next = moveMonth(month, (dx < 0 ? 1 : -1) * (showingYear ? 12 : 1));
-        if (validMonth(next)) setMonth(next);
-      }}
-    >
-      <div hidden={page !== 'calendar'}><CalendarPage app={app} requested={requested} setRequested={setRequested} month={month} onMonthChange={setMonth} active={visible && page === 'calendar' && !selection} onDay={date => select({ kind: 'day', date })} /></div>
-      <div hidden={page !== 'search'}><SearchPage app={app} month={month} onMonthChange={setMonth} active={visible && page === 'search' && !selection} search={search} setSearch={setSearch} onStaff={(id, staffMonth) => select({ kind: 'staff', id, month: staffMonth })} /></div>
-      <div hidden={page !== 'pay'}><PayPage annual={annual} setAnnual={setAnnual} app={app} onOpenWages={openWages} month={month} onMonthChange={setMonth} active={visible && page === 'pay' && !selection} settings={settings} /></div>
+    <MonthPager month={month} step={showingYear ? 12 : 1} page={page} onChange={setMonth}
+      enabled={visible && !adding && !selection && page !== 'account'}
+      preview={next => page !== 'account' && renderPage(page, next, true)}>
+      <div hidden={page !== 'calendar'}>{renderPage('calendar', month)}</div>
+      <div hidden={page !== 'search'}>{renderPage('search', month)}</div>
+      <div hidden={page !== 'pay'}>{renderPage('pay', month)}</div>
       <section hidden={page !== 'account'} className="account-panel">
         <div hidden={showWages}>
           <h1>アカウント</h1>
@@ -136,7 +124,7 @@ export function App({ app, visible = true }: { app: AppData; visible?: boolean }
           <WageSettings app={app} active={page === 'account' && showWages} settings={settings} onSaved={setSettings} />
         </div>
       </section>
-    </main>
+    </MonthPager>
     {adding && visible && <Manual app={app} date={initialDay} close={() => setAdding(false)} onSaved={iso => { setMonth(dateParts(iso)); setRequested(false); changePage('calendar'); }} />}
     <nav className="floating-nav" aria-label="画面の切り替え">
       {tabs.map(([value, icon, text, label]) => <button key={value} type="button" className={`dock-item dock-page${page === value ? ' is-active' : ''}`} aria-label={label} aria-current={page === value ? 'page' : undefined} title={label} onClick={() => changePage(value)}><Icon name={icon} /><span>{text}</span></button>)}

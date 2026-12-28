@@ -1,13 +1,14 @@
+import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AppData, annualPayDescriptor, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
 import type { CalendarData, RequestedData, Month, Person, AnnualPay, PayData, PayTotals, Settings } from './types';
 
-interface MonthProps { month: Month; onMonthChange?: (month: Month) => void }
+interface MonthProps { preview?: boolean; month: Month; onMonthChange?: (month: Month) => void }
 const requestLabels = { off: '休み', unavailable: '対象外', error: '取得失敗' };
 
-export function CalendarPage({ app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
+export function CalendarPage({ preview, app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
   const confirmed = useView<CalendarData>(app, calendarDescriptor(month), active && !requested);
   const desired = useView<RequestedData>(app, requestedDescriptor(month), active && requested);
   const query = requested ? desired : confirmed;
@@ -21,7 +22,7 @@ export function CalendarPage({ app, requested, setRequested, month, onMonthChang
   const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const first = new Date(0); first.setFullYear(month.year, month.month - 1, 1); first.setHours(0, 0, 0, 0);
   const days = new Date(month.year, month.month, 0).getDate();
-  return <div className="calendar-layout" id="calendarPage">
+  return <div className="calendar-layout" id={preview ? undefined : 'calendarPage'}>
     <div className="calendar-sidebar">
       <div className="calendar-mode" role="group" aria-label="シフトの表示切り替え">
         <button type="button" aria-pressed={!requested} onClick={() => setRequested(false)}>確定</button>
@@ -65,14 +66,15 @@ export function CalendarPage({ app, requested, setRequested, month, onMonthChang
   </div>;
 }
 
-export function SearchPage({ app, month, onMonthChange = () => {}, active, search, setSearch, onStaff }: MonthProps & { app: AppData; active: boolean; search: string; setSearch: (value: string) => void; onStaff: (id: number, month: Month) => void }) {
+export function SearchPage({ preview, app, month, onMonthChange = () => {}, active, search, setSearch, onStaff }: MonthProps & { app: AppData; active: boolean; search: string; setSearch: (value: string) => void; onStaff: (id: number, month: Month) => void }) {
+  const inputId = preview ? undefined : 'staffSearchInput';
   const debounced = useDebounced(search.trim());
   const query = useView<Person[]>(app, searchDescriptor(month, debounced), active);
   const current = debounced === search.trim();
   return <section className="search-page" aria-label="スタッフ">
     <div className="mobile-calendar-overview page-month-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="スタッフの表示月" /></div>
     <div className="search-page-content">
-      <label className="field-label" htmlFor="staffSearchInput">名前・従業員コード</label><input className="form-control" id="staffSearchInput" type="search" maxLength={100} autoComplete="off" placeholder="スタッフを検索" value={search} onChange={e => setSearch(e.target.value)} />
+      <label className="field-label" htmlFor={inputId}>名前・従業員コード</label><input className="form-control" id={inputId} type="search" maxLength={100} autoComplete="off" placeholder="スタッフを検索" value={search} onChange={e => setSearch(e.target.value)} />
       <div className="search-results" aria-live="polite">{current ? <Result state={query} label="検索中…">{query.value && (query.value.length ? query.value.map(person => <button key={person.user_id} type="button" className="search-person" onClick={() => onStaff(person.user_id, month)} onFocus={() => void app.prefetch(staffDescriptor(month, person.user_id))} onPointerEnter={() => void app.prefetch(staffDescriptor(month, person.user_id))}><span><strong>{person.name}</strong><small>{person.employee_code || 'コード未設定'}</small></span><Icon name="chevron-right" /></button>) : <Empty>該当するスタッフはいません</Empty>)}</Result> : <Loading label="検索中" />}</div>
     </div>
   </section>;
@@ -83,6 +85,7 @@ const yen = (amount: number) => amount.toLocaleString('ja-JP') + '円';
 const hours = (minutes: number) => Math.floor(minutes / 60) + '時間' + (minutes % 60 ? minutes % 60 + '分' : '');
 
 function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => void }) {
+  const detailsId = useId();
   const { rate, requested } = data;
   const desired = requested && 'work_days' in requested ? requested : null;
   const confirmedAmount = rate ? yen(data.estimated_yen) : '時給未設定';
@@ -98,8 +101,8 @@ function PaySummary({ data, onOpenWages }: { data: PayData; onOpenWages: () => v
       <div><span>希望シフト</span>
         <strong className={rate && desired ? '' : 'pay-status'}>{requestedAmount}</strong></div>
     </div>
-    <h2 id="pay-details">勤務内訳</h2>
-    <table aria-labelledby="pay-details">
+    <h2 id={detailsId}>勤務内訳</h2>
+    <table aria-labelledby={detailsId}>
       <thead><tr><th scope="col">項目</th><th scope="col">確定</th><th scope="col">希望</th></tr></thead>
       <tbody>
         {row('出勤日数', t => t.work_days == null ? '—' : t.work_days + '日')}
@@ -127,6 +130,7 @@ interface PayProps extends MonthProps {
 }
 
 function AnnualSummary({ app, active, month, settings, onOpenWages, onMonthChange }: PayProps) {
+  const detailsId = useId();
   const { year } = month;
   const descriptor = annualPayDescriptor(year, settings, !!app.prefix);
   // Recheck on navigation, without polling all twelve months in the background.
@@ -148,11 +152,11 @@ function AnnualSummary({ app, active, month, settings, onOpenWages, onMonthChang
         </div>
       </div>
       {!unset && <>
-        <h2 id="annual-details">月別明細</h2>
+        <h2 id={detailsId}>月別明細</h2>
         {data.estimated_yen === null && <p className="data-update-status" role="status">
           取得できなかった月があります。<button type="button" onClick={retry} disabled={query.isFetching}>再試行</button>
         </p>}
-        <ul className="annual-months" aria-labelledby="annual-details">
+        <ul className="annual-months" aria-labelledby={detailsId}>
           {data.months.map(row => <li key={row.month}>
             <button type="button" onClick={() => onMonthChange?.({ year, month: row.month })}>
               <span>{row.month}月</span>

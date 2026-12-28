@@ -240,6 +240,58 @@ describe('React refresh and cache integration', () => {
 });
 
 describe('session and input boundaries', () => {
+  it('tracks horizontal drags, previews cached months and cancels without navigating', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    await f.app.client.fetchQuery(f.app.options(calendarDescriptor(moveMonth(month, 1))));
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const start = () => fireEvent.touchStart(main, { touches: [{ clientX: 200, clientY: 200 }] });
+    const move = (x: number, y = 200) => fireEvent.touchMove(main, { touches: [{ clientX: x, clientY: y }] });
+    const end = (x: number) => fireEvent.touchEnd(main, { touches: [], changedTouches: [{ clientX: x, clientY: 200 }] });
+    const requests = f.requests.length;
+    start();
+    move(100);
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toContain('-100px');
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年12月のカレンダー');
+    expect(main.querySelectorAll('.month-preview button.calendar-day')).toHaveLength(31);
+    move(230);
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年10月のカレンダー');
+    fireEvent.touchCancel(main);
+    expect(main.querySelector('.month-preview')).toBeNull();
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toBe('');
+    start();
+    move(195, 230);
+    move(70);
+    end(70);
+    expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年11月のカレンダー');
+    expect(f.requests).toHaveLength(requests);
+  });
+
+  it('distinguishes a short flick from a slow drag or a pause before release', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    function gesture(duration: number, pause: number) {
+      const touch = (type: string, x: number, timeStamp: number) => {
+        const event = new Event(type, { bubbles: true });
+        const point = { clientX: x, clientY: 200 };
+        Object.defineProperties(event, {
+          timeStamp: { value: 1000 + timeStamp },
+          touches: { value: type === 'touchend' ? [] : [point] },
+          changedTouches: { value: [point] },
+        });
+        fireEvent(main, event);
+      };
+      touch('touchstart', 160, 0);
+      touch('touchmove', 120, duration);
+      touch('touchend', 120, duration + pause);
+      return main.querySelector('.calendar-wrapper')?.getAttribute('aria-label');
+    }
+    expect(gesture(200, 0)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 200)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 0)).toBe('2026年12月のカレンダー');
+  });
+
   it('changes the shared month by swiping without switching tabs', async () => {
     const f = fixture(); await f.app.ensureSession();
     render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
