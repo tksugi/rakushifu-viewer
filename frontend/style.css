@@ -107,12 +107,14 @@ body {
 
 .page-shell {
     touch-action: pan-y pinch-zoom;
-    overflow-x: clip;
     max-width: 960px;
     margin: 0 auto;
     padding: 24px 0 0;
 }
+.month-viewport { min-width: 0; overflow-x: clip; }
 .month-track { position: relative; }
+.pay-page .month-viewport { margin-inline: -12px; }
+.pay-page .month-track, .pay-page .month-preview { padding-inline: 12px; }
 .month-preview {
     position: absolute;
     top: 0;

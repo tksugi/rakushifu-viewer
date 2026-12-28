@@ -1,14 +1,19 @@
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AppData, annualPayDescriptor, calendarDescriptor, requestedDescriptor, searchDescriptor, payDescriptor, staffDescriptor, dayDescriptor, monthLabel } from './data';
 import { useDebounced, useView } from './hooks';
 import { Empty, Icon, Loading, MonthSwitcher, Result } from './ui';
 import type { CalendarData, RequestedData, Month, Person, AnnualPay, PayData, PayTotals, Settings } from './types';
 
-interface MonthProps { preview?: boolean; month: Month; onMonthChange?: (month: Month) => void }
+interface MonthProps {
+  month: Month;
+  onMonthChange?: (month: Month) => void;
+  preview?: boolean;
+  renderPager?: (content: ReactNode) => ReactNode;
+}
 const requestLabels = { off: '休み', unavailable: '対象外', error: '取得失敗' };
 
-export function CalendarPage({ preview, app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
+export function CalendarPage({ preview, renderPager, app, requested, setRequested, month, onMonthChange = () => {}, active, onDay }: MonthProps & { app: AppData; requested: boolean; setRequested: (value: boolean) => void; active: boolean; onDay: (date: string) => void }) {
   const confirmed = useView<CalendarData>(app, calendarDescriptor(month), active && !requested);
   const desired = useView<RequestedData>(app, requestedDescriptor(month), active && requested);
   const query = requested ? desired : confirmed;
@@ -22,17 +27,7 @@ export function CalendarPage({ preview, app, requested, setRequested, month, onM
   const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const first = new Date(0); first.setFullYear(month.year, month.month - 1, 1); first.setHours(0, 0, 0, 0);
   const days = new Date(month.year, month.month, 0).getDate();
-  return <div className="calendar-layout" id={preview ? undefined : 'calendarPage'}>
-    <div className="calendar-sidebar">
-      <div className="calendar-mode" role="group" aria-label="シフトの表示切り替え">
-        <button type="button" aria-pressed={!requested} onClick={() => setRequested(false)}>確定</button>
-        <button type="button" aria-pressed={requested} onClick={() => setRequested(true)}>希望</button>
-      </div>
-      <section className="month-panel" aria-label="表示中の月">
-        <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">{requested ? desired.value && summary : 'シフトをひと目で。'}</p></div>
-        <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
-      </section>
-    </div>
+  const calendar = (
     <section className="calendar-wrapper" aria-label={monthLabel(month) + 'のカレンダー'}>
       <div className="mobile-calendar-overview"><MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" /><p className="mobile-shift-summary" aria-live="polite">{query.value && summary}</p></div>
       <div className="calendar-header-row">{'日月火水木金土'.split('').map((day, i) => <div key={day} className={`calendar-header${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}`}>{day}</div>)}</div>
@@ -63,6 +58,20 @@ export function CalendarPage({ preview, app, requested, setRequested, month, onM
         })}</div>}
       </Result>
     </section>
+  );
+  if (preview) return calendar;
+  return <div className="calendar-layout" id="calendarPage">
+    <div className="calendar-sidebar">
+      <div className="calendar-mode" role="group" aria-label="シフトの表示切り替え">
+        <button type="button" aria-pressed={!requested} onClick={() => setRequested(false)}>確定</button>
+        <button type="button" aria-pressed={requested} onClick={() => setRequested(true)}>希望</button>
+      </div>
+      <section className="month-panel" aria-label="表示中の月">
+        <div className="month-panel-content"><p className="month-eyebrow">SHIFT CALENDAR</p><h1 className="month-display"><span className="month-num">{month.month}</span><span className="month-label">月</span><span className="month-year">{month.year}年</span></h1><p className="month-caption">{requested ? desired.value && summary : 'シフトをひと目で。'}</p></div>
+        <MonthSwitcher value={month} onChange={onMonthChange} label="カレンダーの表示月" variant="desktop" />
+      </section>
+    </div>
+    {renderPager ? renderPager(calendar) : calendar}
   </div>;
 }
 
@@ -176,7 +185,7 @@ function AnnualSummary({ app, active, month, settings, onOpenWages, onMonthChang
   </Result>;
 }
 
-export function PayPage({ app, month, onMonthChange = () => {}, active, settings, onOpenWages, annual, setAnnual }: PayProps & {
+export function PayPage({ preview, renderPager, app, month, onMonthChange = () => {}, active, settings, onOpenWages, annual, setAnnual }: PayProps & {
   annual: boolean; setAnnual: (value: boolean) => void;
 }) {
   const query = useView<PayData>(app, payDescriptor(month, settings, !!app.prefix), active && !annual);
@@ -185,11 +194,7 @@ export function PayPage({ app, month, onMonthChange = () => {}, active, settings
     setAnnual(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
-  return <section className="pay-page" aria-label="勤務時間と給与の概算">
-    <div className="calendar-mode pay-mode" role="group" aria-label="給与の表示単位">
-      <button type="button" aria-pressed={!annual} onClick={() => setAnnual(false)}>月</button>
-      <button type="button" aria-pressed={annual} onClick={() => setAnnual(true)}>年</button>
-    </div>
+  const details = <>
     <div className="mobile-calendar-overview page-month-overview">
       <MonthSwitcher value={month} onChange={onMonthChange} annual={annual} label={annual ? '給与の対象年' : '給与の対象月'} />
     </div>
@@ -202,5 +207,13 @@ export function PayPage({ app, month, onMonthChange = () => {}, active, settings
         <p>{app.prefix && '架空の'}予定に基づく概算で、実際の支給額とは異なる場合があります。深夜帯は22:00〜翌5:00。残業割増、交通費、税金は含みません。</p>
       </div>
     </div>
+  </>;
+  if (preview) return details;
+  return <section className="pay-page" aria-label="勤務時間と給与の概算">
+    <div className="calendar-mode pay-mode" role="group" aria-label="給与の表示単位">
+      <button type="button" aria-pressed={!annual} onClick={() => setAnnual(false)}>月</button>
+      <button type="button" aria-pressed={annual} onClick={() => setAnnual(true)}>年</button>
+    </div>
+    {renderPager ? renderPager(details) : details}
   </section>;
 }

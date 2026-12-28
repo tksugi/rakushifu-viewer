@@ -6,7 +6,6 @@ import type { Month } from './types';
 interface Props {
   month: Month;
   step: number;
-  page: string;
   enabled: boolean;
   onChange: (month: Month) => void;
   preview: (month: Month) => ReactNode;
@@ -23,7 +22,7 @@ interface Drag {
   velocity: number;
 }
 
-export function MonthPager({ month, step, page, enabled, onChange, preview, children }: Props) {
+export function MonthPager({ month, step, enabled, onChange, preview, children }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const animation = useRef<Animation | null>(null);
@@ -41,7 +40,7 @@ export function MonthPager({ month, step, page, enabled, onChange, preview, chil
   useLayoutEffect(() => {
     reset();
     return () => animation.current?.cancel();
-  }, [month, step, page, enabled]);
+  }, [month, step, enabled]);
 
   function start(event: TouchEvent) {
     if (animation.current) return;
@@ -109,12 +108,12 @@ export function MonthPager({ month, step, page, enabled, onChange, preview, chil
     snap.onfinish = () => { if (animation.current === snap) finish(); };
   }
 
-  return <main className="page-shell" onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={reset}>
+  return <div className="month-viewport" onTouchStart={start} onTouchMove={move} onTouchEnd={end} onTouchCancel={reset}>
     <div className="month-track" ref={track}>
       {children}
       {side !== 0 && validMonth(adjacent) && <div className="month-preview" inert aria-hidden="true" style={{ left: side * 100 + '%' }}>
         {preview(adjacent)}
       </div>}
     </div>
-  </main>;
+  </div>;
 }
