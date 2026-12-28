@@ -240,22 +240,86 @@ describe('React refresh and cache integration', () => {
 });
 
 describe('session and input boundaries', () => {
+  it('tracks horizontal drags, previews cached months and cancels without navigating', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    await f.app.client.fetchQuery(f.app.options(calendarDescriptor(moveMonth(month, 1))));
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const calendar = main.querySelector('.calendar-wrapper')!;
+    const start = () => fireEvent.touchStart(calendar, { touches: [{ clientX: 200, clientY: 200 }] });
+    const move = (x: number, y = 200) => fireEvent.touchMove(calendar, { touches: [{ clientX: x, clientY: y }] });
+    const end = (x: number) => fireEvent.touchEnd(calendar, { touches: [], changedTouches: [{ clientX: x, clientY: 200 }] });
+    const requests = f.requests.length;
+    start();
+    move(100);
+    const mode = screen.getByRole('group', { name: 'シフトの表示切り替え' });
+    expect(mode.closest('.month-track')).toBeNull();
+    expect(main.querySelectorAll('#calendarPage .calendar-mode')).toHaveLength(1);
+    expect(main.querySelector('.month-preview .calendar-sidebar')).toBeNull();
+    expect(main.querySelector('.month-preview .month-switch-btn')).toBeNull();
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toContain('-100px');
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年12月のカレンダー');
+    expect(main.querySelectorAll('.month-preview button.calendar-day')).toHaveLength(31);
+    move(230);
+    expect(main.querySelector('.month-preview .calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年10月のカレンダー');
+    fireEvent.touchCancel(calendar);
+    expect(main.querySelector('.month-preview')).toBeNull();
+    expect(main.querySelector<HTMLElement>('.month-track')?.style.transform).toBe('');
+    start();
+    move(195, 230);
+    move(70);
+    end(70);
+    expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe('2026年11月のカレンダー');
+    expect(f.requests).toHaveLength(requests);
+  });
+
+  it('distinguishes a short flick from a slow drag or a pause before release', async () => {
+    const f = fixture(); await f.app.ensureSession();
+    render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
+    const main = screen.getByRole('main');
+    const calendar = main.querySelector('.calendar-wrapper')!;
+    function gesture(duration: number, pause: number) {
+      const touch = (type: string, x: number, timeStamp: number) => {
+        const event = new Event(type, { bubbles: true });
+        const point = { clientX: x, clientY: 200 };
+        Object.defineProperties(event, {
+          timeStamp: { value: 1000 + timeStamp },
+          touches: { value: type === 'touchend' ? [] : [point] },
+          changedTouches: { value: [point] },
+        });
+        fireEvent(calendar, event);
+      };
+      touch('touchstart', 160, 0);
+      touch('touchmove', 120, duration);
+      touch('touchend', 120, duration + pause);
+      return main.querySelector('.calendar-wrapper')?.getAttribute('aria-label');
+    }
+    expect(gesture(200, 0)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 200)).toBe('2026年11月のカレンダー');
+    expect(gesture(40, 0)).toBe('2026年12月のカレンダー');
+  });
+
   it('changes the shared month by swiping without switching tabs', async () => {
     const f = fixture(); await f.app.ensureSession();
     render(<App app={f.app} />, { wrapper: f.wrapper }); await advance();
     const main = screen.getByRole('main');
     const tabs = screen.getByRole('navigation').querySelectorAll('button');
+    expect(main.querySelector('.month-track .month-switch-btn')).toBeNull();
     expect(Array.from(tabs, tab => tab.textContent)).toEqual(['カレンダー', '給与', 'スタッフ', 'アカウント']);
-    function swipe(dx: number, expected: string, dy = 0, target: Element = main) {
+    function swipe(dx: number, expected: string, dy = 0, target: Element = main.querySelector(':scope > :not([hidden]) .month-track, .account-panel:not([hidden])')!) {
       fireEvent.touchStart(target, { touches: [{ clientX: 160, clientY: 200 }] });
       fireEvent.touchEnd(target, { touches: [], changedTouches: [{ clientX: 160 + dx, clientY: 200 + dy }] });
       expect(main.querySelector('.calendar-wrapper')?.getAttribute('aria-label')).toBe(expected + 'のカレンダー');
     }
+    swipe(-100, '2026年11月', 0, screen.getByRole('button', { name: '希望' }));
+    swipe(-100, '2026年11月', 0, main.querySelector('.month-panel')!);
+    swipe(-100, '2026年11月', 0, main.querySelector('#calendarPage .mobile-month-switcher button')!);
     swipe(-25, '2026年11月');
     swipe(-80, '2026年11月', 150);
     swipe(-100, '2026年12月');
     expect(tabs[0].getAttribute('aria-current')).toBe('page');
     fireEvent.click(tabs[1]);
+    swipe(-100, '2026年12月', 0, main.querySelector('.pay-mode')!);
     swipe(-100, '2027年1月');
     expect(tabs[1].getAttribute('aria-current')).toBe('page');
     fireEvent.click(tabs[2]);
@@ -593,9 +657,9 @@ it('switches to confirmed annual totals, retries incomplete data and opens a mon
   click('年');
   await advance();
   expect(screen.getByText('12,000円')).toBeTruthy();
-  const main = screen.getByRole('main');
-  fireEvent.touchStart(main,{touches:[{clientX:200,clientY:100}]});
-  fireEvent.touchEnd(main,{touches:[],changedTouches:[{clientX:50,clientY:100}]});
+  const details = screen.getByText('12,000円');
+  fireEvent.touchStart(details,{touches:[{clientX:200,clientY:100}]});
+  fireEvent.touchEnd(details,{touches:[],changedTouches:[{clientX:50,clientY:100}]});
   expect(screen.getByRole('heading',{name:'2027年'})).toBeTruthy();
   expect(screen.queryByText('12,000円')).toBeNull();
   act(() => f.app.end(false));
